@@ -28,6 +28,21 @@ static NSString* headerValue(id value)
     return [[NSString stringWithFormat:@"%@", value] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
+/**
+ * The url as the system requests it: host in lowercase and at least "/" as path. Any other url in the response is a
+ * redirect then. nil if it is not an http url.
+ */
+static NSURL* requestURL(id value)
+{
+    if (![value isKindOfClass:NSString.class]) return nil;
+    NSURLComponents* url = [NSURLComponents componentsWithString:value];
+    url.scheme = url.scheme.lowercaseString;
+    if (!url.host.length || ![@[@"http", @"https"] containsObject:url.scheme ?: @""]) return nil;
+    url.host = url.host.lowercaseString;
+    if (!url.path.length) url.path = @"/";
+    return url.URL;
+}
+
 typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpFailed };
 
 @interface APPNotificationHttp ()
@@ -40,6 +55,7 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
     dispatch_queue_t _queue;                 // guards everything below
     NSOperationQueue* _callbackQueue;
     NSMutableArray<NSMutableDictionary*>* _entries;    // nil while the file cannot be read, see -load
+    NSMutableArray<NSMutableDictionary*>* _unstored;   // taps of that time
     NSMutableSet<NSString*>* _sending;       // request ids with a direct attempt under way
     NSURLSession* _direct;
     NSURLSession* _background;
@@ -58,21 +74,23 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 {
     NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
     [center addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil queue:nil
-                    usingBlock:^(NSNotification* note) { [[self sharedInstance] install]; }];
+                    usingBlock:^(NSNotification* note) { [[self sharedInstance] installIn:[UNUserNotificationCenter currentNotificationCenter]]; }];
     [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil
                     usingBlock:^(NSNotification* note) { [[self sharedInstance] flush]; }];
 }
+#endif
 
-- (void) install
+/** At the launch of the app. */
+- (void) installIn:(UNUserNotificationCenter*)center
 {
-    UNUserNotificationCenter* center = [UNUserNotificationCenter currentNotificationCenter];
-    if (center.delegate == self) return;
-    self.next = center.delegate;
-    center.delegate = self;
-    NSLog(@"LocalNotificationHttp: installed in front of %@", NSStringFromClass([(NSObject*)self.next class]));
+    // cordova-ios 7 has created the plugin by now. Then the plugin is the first delegate and uses this object by itself.
+    if (!_pluginReady) {
+        self.next = center.delegate;
+        center.delegate = self;
+        NSLog(@"LocalNotificationHttp: installed in front of %@", NSStringFromClass([(NSObject*)self.next class]));
+    }
     [self flush];
 }
-#endif
 
 + (instancetype) sharedInstance
 {
@@ -95,6 +113,7 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
     _callbackQueue.underlyingQueue = _queue;
     _early = [NSMutableArray array];
     _sending = [NSMutableSet set];
+    _unstored = [NSMutableArray array];
 
     NSURLSessionConfiguration* config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     config.timeoutIntervalForRequest = kAttemptTimeout;
@@ -112,8 +131,9 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
     if ([request.trigger isKindOfClass:UNPushNotificationTrigger.class]) {
         NSMutableDictionary* options = [self dictionaryFromJSON:info[@"local_notification"]];
         if (![options[@"id"] isKindOfClass:NSNumber.class]) return nil;
-        // JavaScript sets this default in schedule()
+        // What schedule() does in JavaScript: set this default, and store custom data as JSON text
         if (!options[@"iOSForeground"]) options[@"iOSForeground"] = @YES;
+        if (options[@"data"]) options[@"data"] = [self JSONFromValue:options[@"data"]];
         return options;
     }
     id meta = info[@"meta"];
@@ -140,6 +160,14 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
     return result;
 }
 
+/** Any JSON value as text. Before iOS 13 only a whole array or object can be converted. */
++ (NSString*) JSONFromValue:(id)value
+{
+    NSData* data = [NSJSONSerialization dataWithJSONObject:@[value] options:0 error:NULL];
+    NSString* array = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    return [array substringWithRange:NSMakeRange(1, array.length - 2)];
+}
+
 /** Only reached while no plugin instance is in front of this object. */
 - (void) userNotificationCenter:(UNUserNotificationCenter*)center
  didReceiveNotificationResponse:(UNNotificationResponse*)response
@@ -162,9 +190,13 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
         willPresentNotification:(UNNotification*)notification
           withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler
 {
-    id<UNUserNotificationCenterDelegate> next = self.next;
-    if (![APPNotificationHttp isPluginNotification:notification.request] && [next respondsToSelector:_cmd]) {
-        [next userNotificationCenter:center willPresentNotification:notification withCompletionHandler:completionHandler];
+    if (![APPNotificationHttp isPluginNotification:notification.request]) {
+        id<UNUserNotificationCenterDelegate> next = self.next;
+        if ([next respondsToSelector:_cmd]) {
+            [next userNotificationCenter:center willPresentNotification:notification withCompletionHandler:completionHandler];
+        } else {
+            completionHandler(UNNotificationPresentationOptionNone);
+        }
         return;
     }
     completionHandler(UNNotificationPresentationOptionList | UNNotificationPresentationOptionBanner |
@@ -193,7 +225,7 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
     void (^done)(void) = [self keepAwakeUntil:completionHandler];
     dispatch_async(_queue, ^{
         [self load];
-        [self->_entries addObject:entry];
+        [(self->_entries ?: self->_unstored) addObject:entry];
         [self trim];
         [self save];
         [self sendNow:entry retryUntil:[NSDate dateWithTimeIntervalSinceNow:self.directRetryTime] completion:done];
@@ -239,7 +271,7 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
     json[@"platform"] = @"iOS";
     *body = [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
 
-    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:entry[@"url"]]];
+    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:requestURL(entry[@"url"])];
     request.HTTPMethod = entry[@"method"];
     [request setValue:@"application/json; charset=utf-8" forHTTPHeaderField:@"Content-Type"];
     [entry[@"headers"] enumerateKeysAndObjectsUsingBlock:^(NSString* name, id value, BOOL* stop) {
@@ -356,7 +388,7 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 - (void) URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task didCompleteWithError:(NSError*)error
 {
     if (error.code == NSURLErrorCancelled) return;
-    for (NSMutableDictionary* entry in _entries) {
+    for (NSMutableDictionary* entry in _entries ?: _unstored) {
         if (![entry[@"requestId"] isEqual:task.taskDescription] || ![entry[@"state"] isEqual:@"pending"]) continue;
         NSInteger status = error ? 0 : ((NSHTTPURLResponse*)task.response).statusCode;
         // The system follows redirects in a background session without asking
@@ -389,9 +421,7 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 /** schedule() checks the request in JavaScript, but nobody has checked one that came as a push. */
 - (BOOL) finishIfInvalid:(NSMutableDictionary*)entry
 {
-    NSURL* url = [entry[@"url"] isKindOfClass:NSString.class] ? [NSURL URLWithString:entry[@"url"]] : nil;
-    BOOL isUrl = url.host.length && [@[@"http", @"https"] containsObject:url.scheme.lowercaseString ?: @""];
-    NSString* error = !isUrl ? @"invalid url" : ![@[@"POST", @"PUT", @"PATCH"] containsObject:entry[@"method"]] ? @"invalid method" : nil;
+    NSString* error = !requestURL(entry[@"url"]) ? @"invalid url" : ![@[@"POST", @"PUT", @"PATCH"] containsObject:entry[@"method"]] ? @"invalid method" : nil;
     for (NSString* name in entry[@"headers"]) {
         // iOS would leave this header out. Only the name in the error, the value may be a token
         NSRange lineBreak = [headerValue(entry[@"headers"][name]) rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet];
@@ -468,6 +498,7 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 /**
  * Read the stored requests once. The file is locked between a restart of the phone and the
  * first unlock: _entries stays nil then, so that a later save does not overwrite the file.
+ * A tap of that time gets its direct attempts. If they fail, only this process knows it until the file can be read.
  */
 - (void) load
 {
@@ -477,6 +508,10 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
     if (!data && error.code != NSFileReadNoSuchFileError) return;
     id entries = data ? [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL] : nil;
     _entries = [entries isKindOfClass:NSMutableArray.class] ? entries : [NSMutableArray array];
+    if (!_unstored.count) return;
+    [_entries addObjectsFromArray:_unstored];
+    [_unstored removeAllObjects];
+    [self save];
 }
 
 - (void) save

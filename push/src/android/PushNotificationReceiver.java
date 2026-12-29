@@ -15,6 +15,8 @@ import org.apache.cordova.firebasex.FirebasePluginMessageReceiver;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Iterator;
+
 import de.appplant.cordova.plugin.localnotification.LocalNotificationRequest;
 
 /**
@@ -41,6 +43,12 @@ public class PushNotificationReceiver extends FirebasePluginMessageReceiver {
         try {
             options = new JSONObject(json);
             if (!(options.get("id") instanceof Integer)) throw new JSONException("id is not a number");
+            // What schedule() does in JavaScript: null counts as missing, and custom data is stored as JSON text
+            for (Iterator<String> keys = options.keys(); keys.hasNext(); ) {
+                if (options.isNull(keys.next())) keys.remove();
+            }
+            Object data = options.opt("data");
+            if (data != null) options.put("data", data instanceof String ? JSONObject.quote((String) data) : data.toString());
         } catch (JSONException e) {
             // Without the exception: its text contains the message, which may contain a token
             Log.e(TAG, "No valid local_notification in message " + message.getMessageId());

@@ -158,6 +158,17 @@ final class ButtonTapTests: XCTestCase {
         XCTAssertNotNil(wait(for: "message", 60) { $0["action"] as? String == "ACT_OK" && $0["hello"] as? String == "world" })
     }
 
+    func testPush7ButtonThatOnlyOpensTheApp() throws {
+        armPush()
+        app.terminate()
+        _ = call("push", ["actions": ["ACT_OK"]])
+        try tap("No, panic!")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the button did not open the app")
+        expectEvents("ACT_PANIC")
+        sleep(3)
+        XCTAssertEqual(answers(), 0, "the button sent a request")
+    }
+
     /// Only with --only testRealPush: somebody sends one of the requests that the driver prints, the test does the rest.
     func testRealPush() throws {
         armPush("real")

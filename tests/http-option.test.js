@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
+const invalidUrls = require('./invalid-urls');
 
 function load(platform) {
     const plugin = {}, calls = [], logs = [];
@@ -57,8 +58,7 @@ for (const platform of ['Android', 'iOS']) {
 
     test(`${platform}: requests that could never be sent are rejected before anything is scheduled`, async () => {
         const invalid = [
-            ['http must be an object', 'https://example.com'], ['url', {}], ['url', { url: '/relative' }], ['url', { url: 'ftp://x/y' }],
-            ['url', { url: 'https://a b/' }], ['method', { url: URL, method: 'GET' }], ['invalid header', { url: URL, headers: { 'A B': '1' } }],
+            ['http must be an object', 'https://example.com'], ['url', {}], ['url', { url: 5 }], ...invalidUrls.map(url => ['url', { url }]), ['method', { url: URL, method: 'GET' }], ['invalid header', { url: URL, headers: { 'A B': '1' } }],
             ['invalid header', { url: URL, headers: { A: 'x\r\nB: y' } }], ['actions', { url: URL, actions: [] }],
             ['actions', { url: URL, actions: 'ACT_OK' }], ['expiresAt', { url: URL, expiresAt: 'soon' }]
         ];
@@ -70,6 +70,13 @@ for (const platform of ['Android', 'iOS']) {
                 return true;
             }, JSON.stringify(http));
             assert.equal(calls.some(c => c.action === 'schedule'), false);
+        }
+    });
+
+    test(`${platform}: every percent-encoded url is accepted`, async () => {
+        for (const url of ['https://example.com', 'HTTP://LOCALHOST:8080?x=1', 'http://192.168.1.5/', 'http://[::1]:80/x', 'https://my_host.example.com:8443/a%20b/c.jsp',
+            "https://example.com/~a/b;c=1/@d?token=A-b_c.d~%2F+==&x=(1)*!$',:?/"]) {
+            assert.equal(JSON.parse((await schedule({ url })).sent).url, url);
         }
     });
 

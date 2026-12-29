@@ -32,6 +32,8 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
@@ -376,8 +378,10 @@ public class LocalNotificationRequest {
             // JavaScript removed or changed the group while the notification was showing
         } else {
             Log.w(TAG, "Action not found, id=" + actionId + ", notificationId=" + getId());
-            HttpAction.send(context, options, actionId, null);
-            if (!options.isAndroidOngoing()) clear();
+            JSONObject input = Action.getRemoteInputData(intent, actionId);
+            HttpAction.send(context, options, actionId, input == null ? null : input.optString("text"));
+            if (options.isAndroidOngoing()) return;
+            if (input == null) clear(); else clearAfterInput();
         }
     }
     
@@ -399,6 +403,30 @@ public class LocalNotificationRequest {
 
         // Inform WebView about the clearing
         if (LocalNotification.isAppRunning()) LocalNotification.fireEvent("clear", this);
+    }
+
+    /**
+     * Clears the notification after the user has typed an answer.
+     * A clear does not work on notifications with input fields:
+     * https://stackoverflow.com/questions/54219914/cancel-notification-with-remoteinput-not-working
+     * Google recommends after a reply to update the notification without the input action:
+     * https://developer.android.com/develop/ui/views/notifications/build-notification#retrieve-user-reply
+     * So update the notification without actions and clear it after a delay, because the update needs a
+     * little bit time to complete. To be compatible with Android 7, this is done with a Handler.
+     * Since Android 8, this could be handled with the property androidTimeoutAfter.
+     */
+    public void clearAfterInput() {
+        try {
+            update(new JSONObject("{\"actions\": null}"));
+        } catch (JSONException e) {
+            Log.e(TAG, "Failed to update notification", e);
+            return;
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            // schedule() or a push can have replaced it by now, for example with the reaction of the server to the answer
+            String stored = Manager.getSharedPreferences(context).getString(getSharedPreferencesKeyOptions(), null);
+            if (stored == null || stored.equals(options.getJSON().toString())) clear();
+        }, 500);
     }
 
     /**
@@ -855,8 +883,10 @@ public class LocalNotificationRequest {
      * Add an action to the builder.
      */
     private void addAction(NotificationCompat.Builder builder, Action action) {
-        // A button that only sends a request needs no window
-        boolean isBroadcast = !action.isLaunch() && HttpAction.isSending(options, action.getId());
+        // A button that only sends a request needs no window. But before Android 12 only a window makes the
+        // system ask for the PIN on the lock screen.
+        boolean isBroadcast = !action.isLaunch() && HttpAction.isSending(options, action.getId())
+            && (SDK_INT >= Build.VERSION_CODES.S || !action.isAuthRequired());
 
         // Route other taps to a transparent activity to avoid trampoline and still run plugin logic
         Intent actionClickIntent = new Intent(context, isBroadcast ? ActionReceiver.class : ClickActivity.class)

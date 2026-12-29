@@ -11,6 +11,16 @@
 - fix: give up at once if the `http` option of a notification has an invalid url, method or header, instead of trying again until it expires
 - fix: remove space and line breaks at the end of a header value: a token from a Base64 encoder often has one, and then the request failed on Android and went without this header on iOS
 - fix(ios): do not crash if a value of the `http` option has the wrong type
+- fix(ios): do not report status 302 for a request that arrived, if its url has no path or capital letters in the host
+- fix(ios): keep an answer that could not be sent and not be stored, because the device was not unlocked since its restart
+- fix(ios): cordova-ios 7 delivers the events of notifications again
+- fix(ios): do not show the notifications of other plugins in the foreground while the app starts
+- fix(android): send the text of an input action also if its action group was changed or removed
+- fix(android): do not remove a notification that replaces another one right after the user typed an answer
+- fix(android): ask for the unlock before a button with `needsAuth` sends, also before Android 12
+- fix(android): do not write an invalid url into the log and the results, it can contain a token
+- fix: reject a `http` url that iOS 15 and 16 cannot use, because it is not percent-encoded
+- fix: treat `null` and custom `data` of every type in a push of the server as `schedule()` does
 
 ## 1.3.0
 
@@ -18,6 +28,10 @@
 
 - feat: send a request to a server when an action button is tapped, without opening the app: option `http`, event `http`, `getHttpResults()` and `clearHttpResults()`
 - feat(android): support `needsAuth` for actions
+
+**Requirements:**
+
+- cordova-android 14 or newer, because WorkManager needs the Android SDK 35 to build
 
 **Fixes:**
 

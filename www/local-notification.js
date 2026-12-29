@@ -1229,7 +1229,10 @@ exports._prepareHttp = function (options) {
 
     const fail = (message) => { throw new TypeError('http: ' + message); };
     if (typeof http !== 'object') fail('must be an object');
-    if (typeof http.url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(http.url)) fail('url must be an absolute http(s) URL');
+    // Scheme, host and port, then only what RFC 3986 allows: iOS 15 and 16 do not accept anything else.
+    // Without a fragment, because the server would never get it. The same rule is in HttpActionSender.java.
+    const url = /^https?:\/\/([\w.-]+|\[[\da-f:.]+\])(:\d+)?([/?]([\w.~:/?@!$&'()*+,;=-]|%[\da-f]{2})*)?$/i;
+    if (typeof http.url !== 'string' || !url.test(http.url)) fail('url must be an absolute, percent-encoded http(s) URL');
 
     const method = http.method == null ? 'POST' : String(http.method).toUpperCase();
     if (['POST', 'PUT', 'PATCH'].indexOf(method) < 0) fail('method must be POST, PUT or PATCH');

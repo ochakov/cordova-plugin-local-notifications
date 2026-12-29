@@ -55,6 +55,14 @@ public class PushTest {
         for (String invalid : new String[] {"", "[]", "null", "{\\"id\\":101,\\"token\\":\\"secret", "{\\"token\\":\\"secret\\"}", "{\\"id\\":\\"101\\"}", "{\\"id\\":null}"})
             check(!receive("local_notification", invalid) && LocalNotificationRequest.shown == null, "goes its usual way: " + invalid);
 
+        // What schedule() does in JavaScript
+        check(receive("local_notification", "{\\"id\\":101,\\"title\\":null,\\"data\\":null,\\"silent\\":false}"), "handled");
+        check(LocalNotificationRequest.shown.toString().equals("{\\"id\\":101,\\"silent\\":false}"), "null counts as missing: " + LocalNotificationRequest.shown);
+        for (String custom : new String[] {"\\"plain text\\"", "{\\"a\\":[1,null]}", "[1]", "5", "true"}) {
+            check(receive("local_notification", "{\\"id\\":101,\\"data\\":" + custom + "}"), "handled");
+            check(custom.equals(LocalNotificationRequest.shown.opt("data")), "custom data is JSON text: " + LocalNotificationRequest.shown);
+        }
+
         LocalNotificationRequest.failure = new IllegalArgumentException("no such channel group");
         check(receive("local_notification", "{\\"id\\":101}"), "a notification that Android rejects must not end the process");
         check(Log.all.toString().contains("message-1") && Log.all.toString().contains("no such channel group"), "log: " + Log.all);

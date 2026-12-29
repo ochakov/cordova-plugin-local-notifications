@@ -3,6 +3,7 @@
 // Prints one JSON line.
 #import <Foundation/Foundation.h>
 #import "APPNotificationHttp.h"
+#import <sys/stat.h>
 
 @interface APPNotificationHttp (Probe)
 - (NSURLSession*)backgroundSession;
@@ -17,6 +18,12 @@
     if (!self.upload) self.upload = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration
                                                                   delegate:self delegateQueue:nil];
     return self.upload;
+}
+// The system follows redirects of a background session without asking the delegate
+- (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task willPerformHTTPRedirection:(NSHTTPURLResponse*)response
+        newRequest:(NSURLRequest*)request completionHandler:(void (^)(NSURLRequest*))completionHandler {
+    if (session == self.upload) completionHandler(request);
+    else [super URLSession:session task:task willPerformHTTPRedirection:response newRequest:request completionHandler:completionHandler];
 }
 @end
 
@@ -77,7 +84,9 @@ int main(int argc, const char** argv) { @autoreleasepool {
     ProbeHttp* http = [[ProbeHttp alloc] initWithDirectory:directory];
     NextDelegate* next = [NextDelegate new];
     [http setValue:next forKey:@"next"];
-    [http setValue:@3 forKey:@"directRetryTime"];
+    // The system takes over after the first attempt
+    BOOL isHandOver = [@[@"handover", @"unlock"] containsObject:scenario];
+    [http setValue:isHandOver ? @0 : @3 forKey:@"directRetryTime"];
     UNUserNotificationCenter* center = (id)[NSObject new];
     __block NSUInteger completions = 0;
     void (^done)(void) = ^{ completions++; if (!NSThread.isMainThread) abort(); };
@@ -86,9 +95,10 @@ int main(int argc, const char** argv) { @autoreleasepool {
     if ([scenario isEqual:@"filtered"]) option[@"actions"] = @[@"ACT_PANIC"];
     if ([scenario isEqual:@"expired"]) option[@"expiresAt"] = @1000;
 
+    BOOL (^isSent)(void) = ^BOOL { return [http.results.lastObject[@"state"] isEqual:@"sent"]; };
     if ([scenario isEqual:@"flush"]) {
         [http flush];
-        spin(^BOOL { return [http.results.lastObject[@"state"] isEqual:@"sent"]; }, 5);
+        spin(isSent, 5);
     } else {
         NSString* action = [scenario isEqual:@"click"] ? UNNotificationDefaultActionIdentifier : @"ACT_OK";
         id tapped;
@@ -102,6 +112,12 @@ int main(int argc, const char** argv) { @autoreleasepool {
         [http userNotificationCenter:center didReceiveNotificationResponse:tapped withCompletionHandler:done];
         spin(^BOOL { return completions > 0; }, 10);
         spin(^BOOL { return completions > 1; }, 0.3);
+        if ([scenario isEqual:@"handover"]) spin(^BOOL { return ![http.results.lastObject[@"state"] isEqual:@"pending"]; }, 5);
+        if ([scenario isEqual:@"unlock"]) {
+            chmod([directory URLByAppendingPathComponent:@"requests.json"].fileSystemRepresentation, 0600);
+            [http flush];
+            spin(isSent, 5);
+        }
     }
     NSDictionary* output = @{ @"completions": @(completions), @"forwarded": @(next.responses),
                               @"early": @([http takeEarlyResponses].count), @"results": http.results };

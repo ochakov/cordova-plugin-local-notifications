@@ -39,8 +39,9 @@ async function until(what, seconds, probe) {
 
 let server;
 
-function launch(suite, options, update, actions) {
-    const config = { server: server.url, answer: server.answerUrl, token: TOKEN, host: args.host, ready: args.ready, suite, options, update, actions };
+/** @param more what the suite needs, see www/tests.js */
+function launch(suite, more) {
+    const config = { server: server.url, answer: server.answerUrl, token: TOKEN, host: args.host, ready: args.ready, suite, ...more };
     // NEW_TASK | CLEAR_TASK: a task that is still in Recents would come back with its old intent
     shell(`am start -f 0x10008000 -n ${args.package}/.MainActivity --es LN_TESTS ${quote(JSON.stringify(config))}`);
 }
@@ -53,9 +54,9 @@ const isLocked = () => /mDreamingLockscreen=true|isKeyguardShowing=true/.test(sh
 const home = () => shell('input keyevent KEYCODE_HOME');
 
 /** Start the app and let the page schedule a notification with buttons. */
-async function arm(options, update, actions) {
+async function arm(more) {
     shell(`am force-stop ${args.package}; am clear-exit-info --user current ${args.package} || true`);
-    launch('arm', options, update, actions);
+    launch('arm', more);
     await server.until('armed', 90);
     home();
     await sleep(1500);
@@ -80,6 +81,15 @@ async function tapNode(what, match, seconds = 20) {
     const node = await until(what, seconds, () => nodes().find(match));
     shell(`input tap ${node.x} ${node.y}`);
     return node;
+}
+
+/** Type an answer into the test notification and send it. */
+async function reply(text) {
+    await tap('Reply');
+    await sleep(1500);
+    shell(`input text ${text.replaceAll(' ', '%s')}`);
+    await tapNode('send button', node => /^send$/i.test(node.description) || /remote_input_send/.test(node.id));
+    equal((await expectAnswer('ACT_TEXT')).text, text, 'text');
 }
 
 /** Set a PIN, lock the device and wake it up again, so that the lock screen shows. */
@@ -215,7 +225,7 @@ const tests = {
         assert(data.results.length && !failed.length, failed.map(result => `${result.name}: ${result.error}`).join('; '));
     },
     async background() {
-        await arm({}, { text: 'Changed by update()' });
+        await arm({ update: { text: 'Changed by update()' } });
         await tap('I am OK');
         await expectAnswer('ACT_OK');
         assert(!isInFront(), 'the app was opened');
@@ -239,7 +249,7 @@ const tests = {
         };
         allowExactAlarms('allow');
         try {
-            await arm({ trigger: { in: 20, unit: 'second' } });
+            await arm({ options: { trigger: { in: 20, unit: 'second' } } });
             await kill();
             const due = server.log.find(entry => entry.type === 'armed').at + 20000;
             await until('notification', 60, isShown);
@@ -267,11 +277,22 @@ const tests = {
     async text() {
         await arm();
         await kill();
-        await tap('Reply');
-        await sleep(1500);
-        shell('input text On%smy%sway');
-        await tapNode('send button', node => /^send$/i.test(node.description) || /remote_input_send/.test(node.id));
-        equal((await expectAnswer('ACT_TEXT')).text, 'On my way', 'text');
+        await reply('On my way');
+        await until('notification gone', 10, () => !isShown());
+    },
+    /** The app has given the group other buttons since the notification was shown, for example after an update. */
+    async textOfOldButton() {
+        await arm({ regroup: [{ id: 'ACT_NEW', title: 'New' }] });
+        await kill();
+        await reply('On my way');
+        await until('notification gone', 10, () => !isShown());
+    },
+    /** The app or the server reacts to the answer with the same id. The old notification goes half a second later, the new one stays. */
+    async textThenNew() {
+        await arm({ react: 'Thank you' });
+        await reply('On my way');
+        await sleep(3000);
+        assert(isShown(), 'the new notification is gone');
     },
     async offline() {
         await arm();
@@ -347,8 +368,7 @@ const tests = {
         });
     },
     async needsAuth() {
-        if (Number(shell('getprop ro.build.version.sdk')) < 31) return 'skipped, Android has this since version 12';
-        await arm({}, undefined, [{ id: 'ACT_OK', title: 'I am OK', launch: false, needsAuth: true }]);
+        await arm({ actions: [{ id: 'ACT_OK', title: 'I am OK', launch: false, needsAuth: true }] });
         await onLockScreen(async () => {
             await tap('I am OK', true);
             await sleep(3000);
@@ -380,6 +400,28 @@ const tests = {
         await until('app in front, although the server is slow', 8, isInFront);
         await expectAnswer('ACT_PANIC');
         for (const event of ['ACT_PANIC', 'http']) await server.until('event', 60, entry => entry.data.event === event);
+    },
+    /** http.actions names only the other button, so this one sends nothing. */
+    async pushOnlyOpens() {
+        await armPush();
+        const { http, ...options } = question();
+        push({ local_notification: { ...options, http: { ...http, actions: ['ACT_OK'] } } });
+        await tap('No, panic!');
+        await until('app in front', 20, isInFront);
+        await server.until('event', 60, entry => entry.data.event === 'ACT_PANIC');
+        await sleep(3000);
+        assert(!answers().length, 'the button sent a request');
+    },
+    /** Nothing can be sent to this url. It must not get into the log, as in every test, or into the results. */
+    async pushInvalidUrl() {
+        await armPush();
+        push({ local_notification: { ...question(), http: { url: `http://exa mple/?token=${TOKEN}` } } });
+        await tap('I am OK');
+        await sleep(3000);
+        launch('verify');
+        const { data } = await server.until('verify', 90);
+        equal(data.results.map(({ state, error }) => `${state}: ${error}`).join(), 'failed: invalid url', 'getHttpResults');
+        assert(!JSON.stringify(data).includes(TOKEN), 'the token is in the results');
     },
     async pushWhileOpen() {
         await armPush(null);

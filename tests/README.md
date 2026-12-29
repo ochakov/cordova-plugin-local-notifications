@@ -86,8 +86,8 @@ These tests cover the `http` option and notifications that the server sends. The
 | `http-option.test.js` | the JavaScript API: validation before anything is scheduled, the string that native code gets, dates of another frame, no token in the log, results and the `http` event | Node.js |
 | `android-http-action.test.js` | `HttpAction`, `HttpActionSender` and `HttpActionWorker` on the JVM against a local HTTP server, with small doubles for Android and WorkManager | a JDK and the sources of an Android platform (`sdkmanager "sources;android-36"`), otherwise skipped |
 | `android-push.test.js` | both classes of the plugin in the folder `push` on the JVM: which messages it takes, what goes on to firebasex, no token in the log | the same as `android-http-action.test.js` |
-| `ios-http-action.test.js` | `APPNotificationHttp`, compiled for macOS, against a local HTTP server: answers, retries, redirects, expiry, a server that is down, a store that cannot be read yet, foreign notifications, pushes with and without `local_notification`, requests that can never be sent | macOS with the Xcode command line tools, otherwise skipped |
-| `ios-notifications.test.js` | the delegate methods of `APPLocalNotification`: a push of the server gets a banner and fires the events of this plugin, every other push goes to firebasex | the same |
+| `ios-http-action.test.js` | `APPNotificationHttp`, compiled for macOS, against a local HTTP server: answers, retries, redirects, background uploads, expiry, a server that is down, a store that cannot be read yet, foreign notifications, pushes with and without `local_notification`, requests that can never be sent | macOS with the Xcode command line tools, otherwise skipped |
+| `ios-notifications.test.js` | the delegate methods of `APPLocalNotification`: a push of the server gets a banner and fires the events of this plugin, every other push goes to firebasex; who is the first delegate at the launch of the app | the same |
 
 A skipped test is not a passed test: look for `skipped 0` at the end of the output.
 
@@ -120,20 +120,24 @@ The defaults are for the Patrol-IT app. For another app pass `--package` (Androi
 | `scheduled` | (all of them) | the notification comes and its button works although the process ended before it was due |
 | `opens` | `test4OpeningButtonAfterTheAppWasTerminated` | a button with `launch: true` sends and opens the app at once, also if the server is slow; JavaScript gets the event of the button and the result |
 | `text` | `test5TextInputAfterTheAppWasTerminated` | the text of an input action is sent |
+| `textOfOldButton` | | the same if the app has changed the action group since the notification was shown |
+| `textThenNew` | | a new notification with the same `id`, right after the user typed an answer, stays |
 | `offline` | `test6ServerIsBackLater` | without a network (Android) or a server (iOS) the request waits and is then sent once |
 | `retry` | | a 503 is tried again with the same request id |
 | `interrupted` | | stopped by the user ("Force stop") while it sends, the app rests until its next start and then sends the same request again |
 | `closed` | `test7ButtonAfterTheUserSwipedTheAppAway` | the button works after the user closed the app |
 | `restricted` | | the button works with the battery setting "Restricted" |
 | `locked` | | the button works on the lock screen, and the device stays locked |
-| `needsAuth` | | with `needsAuth: true` nothing is sent before the device was unlocked |
+| `needsAuth` | | with `needsAuth: true` nothing is sent before the device was unlocked, also before Android 12 |
 | `push` | `testPush1AfterTheAppWasTerminated` | a message of the server shows the notification although the app is not running, and its button sends |
 | `pushOpens` | `testPush2OpeningButtonAfterTheAppWasTerminated` | the same with a button that opens the app; JavaScript gets the event of the button and the result |
+| `pushOnlyOpens` | `testPush7ButtonThatOnlyOpensTheApp` | a button that is missing in `http.actions` opens the app and sends nothing |
 | `pushClosed` | `testPush3AfterTheUserSwipedTheAppAway` | the same after the user closed the app; on iOS with a push as Apple gets it without FCM |
 | `pushWhileOpen` | `testPush4WhileTheAppIsOpen` | the notification also shows while the app is open, and firebasex does not get the message |
 | `pushCancel` | `testPush5Cancel` | `get()` and `cancel()` work for a notification of the server |
 | `pushOrdinary` | `testPush6OrdinaryPushIsUntouched` | every other push goes to firebasex as before |
 | `pushReplaces` | | the server asks again with the `id` of a question that the app had scheduled: one notification, and the answer is the one to the server's question |
+| `pushInvalidUrl` | | an url that cannot work fails at once, and it does not get into the log or into JavaScript |
 | `pushStopped` | | after "Force stop" Android delivers nothing |
 
 Every Android test also fails if the token of the request shows up in the log of the phone. A failed Android test leaves a screenshot in `--out`, iOS leaves `xcodebuild.log`; both leave `server-log.json` with everything that the server got. An entry `earlier` in it is a request of a test before: the app ended while the request was running, so it came again. To add a JavaScript test, add a function to `apiTests` in `in-app/www/tests.js`; it runs on both platforms without a change of the drivers.

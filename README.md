@@ -40,7 +40,7 @@ The global `LocalNotifications` alias, channel queries ([`getChannel()`](#getcha
 
 ### Supported Platforms
 
-- Android 7.0+ with cordova-android 13.0.0 or newer and Android WebView 60 or newer. Update the WebView if the installed version is older.
+- Android 7.0+ with cordova-android 14.0.0 or newer and Android WebView 60 or newer. Update the WebView if the installed version is older.
 - iOS 11.3+ with cordova-ios 7.0.0 or newer.
 
 These are the plugin's baseline requirements. The Cordova platform version selected for your app may require a newer operating system.
@@ -604,7 +604,7 @@ These common properties can be specified for an action of type `button` or `inpu
 | title        | x       | x   | Title of the action button |
 | launch       | x       | x   | If the app should be launched, when the user clicks on an action button or sends the input of an action input. Default is `false`. |
 | ui           |         | x   | <img src="images/apple-icon.svg" width="16" alt="iOS"> Can be set to `decline` which will display the action button with special highlighting to indicate that it performs a destructive task. Sets natively [UNNotificationActionOptionDestructive](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/destructive?language=objc). |
-| needsAuth    | x       | x   | Android: since Android 12. If set to `true` the action can be performed only on an unlocked device. When the user selects an action with this option, the system prompts the user to unlock the device. After unlocking, the system notifies your app of the selected action. You might use option to perform actions that require accessing data that is encrypted while the device is locked. Sets natively [UNNotificationActionOptionAuthenticationRequired](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/authenticationrequired?language=objc). |
+| needsAuth    | x       | x   | Android: since Android 12, and on older versions for a button that sends a [request](#send-a-request-from-an-action-button). If set to `true` the action can be performed only on an unlocked device. When the user selects an action with this option, the system prompts the user to unlock the device. After unlocking, the system notifies your app of the selected action. You might use option to perform actions that require accessing data that is encrypted while the device is locked. Sets natively [UNNotificationActionOptionAuthenticationRequired](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/authenticationrequired?language=objc). |
 | icon         | x       |     | <img src="images/android-icon.svg" width="16" alt="Android"> Is not supported anymore for normal notifications since Android 7, see [Google Blog article for notifications on Android 7](https://android-developers.googleblog.com/2016/06/notifications-in-android-n.html). It will be only used on Android Wear. |
 
 #### Action Input Properties
@@ -656,12 +656,12 @@ Properties of `http`:
 
 | Property  | Type   | Description |
 | :-------- | :----- | :---------- |
-| url       | String | Absolute `http` or `https` url. |
+| url       | String | Absolute `http` or `https` url, percent-encoded, without user name and `#`. |
 | method    | String | `POST` (default), `PUT` or `PATCH`. |
 | headers   | Object | Additional request headers, all values are strings. |
 | body      | Any    | JSON value that is sent back to you in the property `body`. |
 | actions   | Array  | Ids of the actions that send the request. Default: every action of the notification. Tapping the notification itself or dismissing it never sends. |
-| expiresAt | Number | Time in milliseconds after which no new attempt is made. Default: 24 hours after the tap. A tap after this time sends nothing, although the notification is still there. |
+| expiresAt | Number | Time in milliseconds after which the app makes no new attempt. Default: 24 hours after the tap. A tap after this time sends nothing, although the notification is still there. On iOS a request that the system has taken over can arrive later, so let the server check `tappedAt`. |
 
 The server gets `Content-Type: application/json` and this body:
 
@@ -674,7 +674,9 @@ The server gets `Content-Type: application/json` and this body:
 
 - Every status from 200 to 299 means that the request arrived. `408`, `429`, `5xx` and network errors are tried again, every other status is final. Redirects are not followed.
 - A request can arrive more than once. All attempts carry the same `requestId`, also as header `Idempotency-Key`.
-- Android sends with WorkManager: as soon as there is a network, also after a restart of the device. iOS sends right after the tap; if that fails, the system goes on for a while and the app tries again when it is opened. If the user swipes the app away in the iOS app switcher, a waiting request is sent at the next start of the app.
+- Android sends with WorkManager: as soon as there is a network, also after a restart of the device, and again and again while the server reports a temporary error.
+- iOS sends right after the tap and repeats this for about 10 seconds. Then the system takes over: without a connection it goes on by itself for up to 24 hours, but if the server answers with a temporary error it makes only one more attempt. Whatever is left is sent when the app is opened the next time, for example after the user swiped it away in the app switcher.
+- Between a restart of the device and its first unlock iOS cannot store an answer. It is sent right after the tap, but if that fails and iOS then ends the app, the answer is lost.
 - The option `http` never reaches JavaScript events, `get()` or the log. Use a token that is valid only for this one answer anyway.
 
 Properties of a result:
@@ -725,7 +727,10 @@ cordova plugin add ./plugins/cordova-plugin-local-notification/push
 - Leave out `notification`, both at the top level and in `android`: with it, FCM shows its own notification without buttons as long as the app is not open.
 - Use the property names of the current version. Conversions of older names and of constants are part of the JavaScript API, so `androidChannelImportance` has to be a number (`4` is high).
 
-**iOS** shows what is in `aps`, so title, text, sound and the action group (`category`) are repeated there. This works without an additional plugin. The options are used for the buttons and events, and [`iOSForeground`](#property-iosforeground) applies as usual.
+**iOS** shows what is in `aps`, so title, text, sound and the action group (`category`) are repeated there. This works without an additional plugin. The options are used for the buttons and events, and [`iOSForeground`](#property-iosforeground) applies as usual. Together with `cordova-plugin-firebasex-messaging`:
+
+- Ask for the permission with [`requestPermission()`](#requestpermission) of this plugin. `grantPermission()` of the other one makes it the receiver of all taps, and then the buttons send nothing until the next start of the app.
+- Its `onMessageReceived()` can still get a notification that is waiting in the Notification Center when the user opens the app. Ignore messages with the key `local_notification` there.
 
 On both platforms:
 
@@ -2913,6 +2918,10 @@ Android only.
 A shared file in `[Installed-App-Path]/files/shared_files`. This is necessary to get useable Uris for asset files, which are the files of the `www` directory. You can also use the `shared_files` directory, to store files created on runtime. To access the directory, you can use [cordova.file.dataDirectory](https://github.com/apache/cordova-plugin-file#where-to-store-files) of the plugin [cordova-plugin-file](https://github.com/apache/cordova-plugin-file) and write to the folder `shared_files`. The folder `shared_files` will be created on plugin initialization.
 
 ## Upgrade Notice
+
+### Version 1.3.0
+
+- Raised minimum `cordova-android` version from `13.0.0` to `14.0.0`: WorkManager, which sends the [requests of action buttons](#send-a-request-from-an-action-button), needs the Android SDK 35 to build
 
 ### Version 1.2.5
 

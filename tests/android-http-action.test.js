@@ -1,6 +1,9 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { missing, run } = require('./jvm');
+const invalidUrls = require('./invalid-urls');
+
+const literal = text => JSON.stringify(text).replace(/[^\x20-\x7e]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 // Runs HttpAction, HttpActionSender and HttpActionWorker on the JVM: with a real HTTP server, and small doubles for
 // Android and WorkManager.
@@ -130,6 +133,14 @@ public class HttpActionTest {
         check(result().getString("error").contains("ConnectException"), "error");
     }
 
+    static void givesUp(JSONObject invalid, String error) throws Exception {
+        reset();
+        tap(invalid, "ACT_OK", null);
+        equal(work(), "FAILURE", "work of " + invalid);
+        equal(received.size() + " " + result().getString("state") + " " + result().getInt("attempts") + " " + result().getString("error"), "0 failed 1 " + error, "result of " + invalid);
+        check(!(stored() + Log.all).contains("secret"), "token of " + invalid);
+    }
+
     static void givesUpOnPermanentErrors() throws Exception {
         for (int status : new int[] {302, 400, 401, 404}) {
             reset(status);
@@ -139,19 +150,14 @@ public class HttpActionTest {
             equal(result().getString("state") + result().getInt("status"), "failed" + status, "result");
             check(!stored().contains("secret"), "token left");
         }
-        reset();
-        tap(http().put("url", "https://exa mple"), "ACT_OK", null);
-        check(work() != ListenableWorker.Result.SUCCESS, "invalid url");
         // schedule() rejects these, but nobody has checked a request that came as a push
-        for (JSONObject invalid : new JSONObject[] {http().put("url", null), http().put("url", JSONObject.NULL), http().put("url", ""), http().put("url", "/relative"),
-            http().put("url", "ftp://127.0.0.1/"), http().put("method", "GET"), http().put("method", 5),
-            http().put("headers", new JSONObject().put("Authorization", "Bearer secret\\nX"))}) {
-            reset();
-            tap(invalid, "ACT_OK", null);
-            equal(work(), "FAILURE", "work of " + invalid);
-            equal(received.size() + result().getString("state") + result().getInt("attempts"), "0failed1", "result of " + invalid);
-            check(!result().getString("error").isEmpty() && !stored().contains("secret"), "error or token of " + invalid);
-        }
+        for (Object url : new Object[] {null, JSONObject.NULL, 5, ${invalidUrls.map(literal).join(', ')}}) givesUp(http().put("url", url), "invalid url");
+        givesUp(http().put("method", "GET"), "invalid method");
+        givesUp(http().put("method", 5), "invalid method");
+        givesUp(http().put("headers", new JSONObject().put("Authorization", "Bearer secret\\nX")), "invalid header Authorization");
+        reset();
+        tap(http().put("url", url + "/a%20b.jsp?token=A-b_c.d~%2F+==&x=(1)*!$',:?/"), "ACT_OK", null);
+        equal(work() + received.get(0).path, "SUCCESS/answer/a b.jsp", "percent-encoded url");
         reset();
         tap(http().put("headers", new JSONObject().put("Authorization", "Bearer secret\\n")), "ACT_OK", null);
         equal(work() + received.get(0).headers.getFirst("Authorization"), "SUCCESSBearer secret", "line break at the end of a token");

@@ -28,6 +28,14 @@ static void check(BOOL condition, NSString* message) {
 - (id)copyWithZone:(NSZone*)zone { return self; }
 @end
 
+@interface CenterProbe : NSObject
+@property (weak) id<UNUserNotificationCenterDelegate> delegate;
+@end
+@implementation CenterProbe @end
+@interface APPNotificationHttp (Probe)
+- (void)installIn:(UNUserNotificationCenter*)center;
+@end
+
 @interface PreviousDelegate : NSObject <UNUserNotificationCenterDelegate>
 @property NSUInteger presentations;
 @property NSUInteger responses;
@@ -161,6 +169,34 @@ int main() { @autoreleasepool {
         check(previous.responses == responses && [plugin.events isEqual:(@[@"trigger", @"clear", @"ACT_OK"])], @"button of an own push fires the events of this plugin");
         if (!foreground.boolValue) check(completions == 1, @"a button without a request completes at once");
     }
+    // Custom data is stored as JSON text, as schedule() does it in JavaScript
+    for (NSString* data in @[@"\"plain text\"", @"{\"a\":[1,null]}", @"[1]", @"5", @"true"]) {
+        NSString* json = [NSString stringWithFormat:@"{\"id\":101,\"data\":%@}", data];
+        check([pushed(@{ @"local_notification": json }).request.options.userInfo[@"data"] isEqual:data], [@"custom data of a push: " stringByAppendingString:data]);
+    }
+
+    // At the launch of the app the sender goes in front of the push plugin.
+    NSURL* nowhere = [NSURL fileURLWithPath:@"/nonexistent"];
+    APPNotificationHttp* http = [[APPNotificationHttp alloc] initWithDirectory:nowhere];
+    CenterProbe* launch = [CenterProbe new];
+    launch.delegate = previous;
+    [http installIn:(id)launch];
+    check(launch.delegate == http, @"the sender is the first delegate until the plugin exists");
+    NSUInteger before = previous.presentations;
+    completions = 0;
+    [http userNotificationCenter:center willPresentNotification:(id)foreign withCompletionHandler:present];
+    check(completions == 1 && previous.presentations == before + 1, @"other notifications go on to the push plugin");
+    [http userNotificationCenter:center willPresentNotification:(id)local withCompletionHandler:present];
+    check(completions == 2 && previous.presentations == before + 1 && (flags & UNNotificationPresentationOptionBanner), @"own notifications get a banner");
+    // cordova-ios 7 creates the plugin earlier. It has to stay the first delegate, or JavaScript gets no events.
+    [http takeEarlyResponses];
+    launch.delegate = plugin;
+    [http installIn:(id)launch];
+    check(launch.delegate == (id)plugin, @"the plugin stays the first delegate");
+    completions = 0; flags = UNNotificationPresentationOptionBanner;
+    [[[APPNotificationHttp alloc] initWithDirectory:nowhere] userNotificationCenter:center willPresentNotification:(id)foreign withCompletionHandler:present];
+    check(completions == 1 && flags == 0, @"without another delegate other notifications stay hidden in the foreground, as iOS does it");
+
     NSObject* optional = [NSObject new];
     for (id delegate in @[optional, NSNull.null]) {
         plugin.delegate = delegate == NSNull.null ? nil : delegate;

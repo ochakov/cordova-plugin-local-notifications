@@ -24,9 +24,9 @@ after(() => tmp && fs.rmSync(tmp, { recursive: true, force: true }));
 
 /**
  * Run one scenario against a server that answers with the given statuses, the last one repeats.
- * pushed gets the url of the server and returns the custom keys of a push.
+ * address can change the url of the request. pushed gets this url and returns the custom keys of a push.
  */
-async function run(scenario, statuses, directory = fs.mkdtempSync(path.join(tmp, 'store-')), pushed = () => undefined) {
+async function run(scenario, statuses, { directory = fs.mkdtempSync(path.join(tmp, 'store-')), address = url => url, pushed = () => undefined } = {}) {
     const requests = [];
     const server = http.createServer((request, response) => {
         let body = '';
@@ -39,7 +39,7 @@ async function run(scenario, statuses, directory = fs.mkdtempSync(path.join(tmp,
         });
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const url = `http://127.0.0.1:${server.address().port}/answer`;
+    const url = address(`http://127.0.0.1:${server.address().port}/answer`);
     // Nothing listens on the port of a closed server
     if (!statuses.length) await new Promise(resolve => server.close(resolve));
 
@@ -99,7 +99,7 @@ test('iOS http action: without a server the request stays pending and the next s
     relay.ids = [];
     await new Promise(resolve => relay.listen(0, '127.0.0.1', resolve));
     fs.writeFileSync(store, first.stored.replace(/127\.0\.0\.1:\d+/, `127.0.0.1:${relay.address().port}`));
-    const second = await run('flush', [200], first.directory);
+    const second = await run('flush', [200], { directory: first.directory });
     relay.closeAllConnections();
     relay.close();
     assert.deepEqual(relay.ids, [requestId]);
@@ -116,11 +116,35 @@ test('iOS http action: a server that stays down gets one more attempt from the s
     assert.equal(results[0].state, 'pending');
 });
 
+test('iOS http action: knows what became of a background upload', options, async () => {
+    // The system corrects these addresses, which must not look like a redirect
+    const addresses = [url => url, url => url.replace('/answer', ''), url => url.replace('/answer', '?token=1'), url => url.replace('http://127.0.0.1', 'HTTP://LOCALHOST')];
+    await Promise.all(addresses.map(async address => {
+        const { completions, results, requests } = await run('handover', [503, 200], { address });
+        assert.deepEqual([completions, requests.length, results[0].state, results[0].status], [1, 2, 'sent', 200], address('http://127.0.0.1/answer'));
+    }));
+    const redirected = await run('handover', [503, 302, 200]);
+    assert.equal(redirected.requests.at(-1).url, '/login');
+    assert.deepEqual([redirected.results[0].state, redirected.results[0].status], ['failed', 302]);
+});
+
+test('iOS http action: an answer before the first unlock of the phone is not lost while the app lives', options, async () => {
+    // Sent when the user opens the app, or before that by the system
+    await Promise.all([[503, 503, 200], [503, 200]].map(async statuses => {
+        const first = await run('send', [200]);
+        fs.chmodSync(path.join(first.directory, 'requests.json'), 0);
+        const { completions, results, requests, stored } = await run('unlock', statuses, { directory: first.directory });
+        assert.deepEqual([completions, requests.length, results.map(result => result.state)], [1, statuses.length, ['sent', 'sent']]);
+        assert.equal(JSON.parse(stored).length, 2);
+        assert.doesNotMatch(stored, /secret/);
+    }));
+});
+
 test('iOS http action: a store that cannot be read yet is not overwritten', options, async () => {
     const first = await run('send', [200]);
     const store = path.join(first.directory, 'requests.json');
     fs.chmodSync(store, 0);
-    const locked = await run('send', [200], first.directory).finally(() => fs.chmodSync(store, 0o600));
+    const locked = await run('send', [200], { directory: first.directory }).finally(() => fs.chmodSync(store, 0o600));
     assert.deepEqual([locked.completions, locked.requests.length, locked.results.length], [1, 1, 0], 'sent although it cannot be stored');
     assert.equal(fs.readFileSync(store, 'utf8'), first.stored);
 });
@@ -136,7 +160,7 @@ test('iOS http action: expired requests, other buttons, a plain click and foreig
     assert.deepEqual([foreign.requests.length, foreign.completions, foreign.forwarded, foreign.early], [0, 1, 1, 0]);
 });
 
-const push = (pushed, statuses = [200]) => run('push', statuses, undefined, pushed);
+const push = (pushed, statuses = [200]) => run('push', statuses, { pushed });
 const question = (url, http) => ({ id: 101, actions: 'ARE_YOU_OK', http: { url, headers: { Authorization: 'Bearer secret', 'X-N': 5 }, body: { visit: 7 }, ...http } });
 
 test('iOS http action: a push of the server answers like a scheduled notification', options, async () => {

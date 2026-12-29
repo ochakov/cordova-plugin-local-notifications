@@ -29,10 +29,11 @@ const { values: args } = parseArgs({ options: {
     }
     // The JSON that Apple delivers to the phone. FCM sends strings and adds its message id, a server that talks to Apple
     // directly can also send an object ("direct"). "ordinary" is a push that has nothing to do with this plugin.
+    // "actions" are the buttons that send a request, otherwise all.
     // "real" only prints what somebody has to send, for --only testRealPush.
-    const push = ({ direct, ordinary, real }, visit) => {
+    const push = ({ direct, ordinary, real, actions }, visit) => {
         const question = { id: 990101, title: 'Are you OK?', text: 'Question of the server', actions: 'LN_TEST',
-            http: { url: server.answerUrl, headers: { Authorization: 'Bearer one-time-token' }, body: { visit } } };
+            http: { url: server.answerUrl, headers: { Authorization: 'Bearer one-time-token' }, body: { visit }, actions } };
         const payload = { aps: { alert: { title: question.title, body: question.text }, sound: 'default', category: question.actions } };
         Object.assign(payload, ordinary ? { hello: 'world' } : { local_notification: direct ? question : JSON.stringify(question) });
         if (real) return printRequests(payload, server.log.find(entry => entry.type === 'armed').data.tokens);

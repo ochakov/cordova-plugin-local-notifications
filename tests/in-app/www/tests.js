@@ -8,6 +8,8 @@
  *   options for 'arm': merged into the notification
  *   update  for 'arm': options of an update() after schedule()
  *   actions for 'arm': other buttons than ACTIONS
+ *   regroup for 'arm': buttons that the group gets after the notification was shown
+ *   react   for 'arm': text of a new notification that replaces this one as soon as the user has typed an answer
  */
 const exec = require('cordova/exec');
 const channel = require('cordova/channel');
@@ -173,6 +175,7 @@ async function run(config) {
     if (config.suite === 'arm') {
         await local.clearHttpResults();
         await local.addActions(GROUP, config.actions || ACTIONS);
+        if (config.react) local.on('ACT_TEXT', () => local.schedule({ id: ID, title: 'Are you OK?', text: config.react }));
         const visit = Date.now();   // tells the server which test an answer belongs to
         const scheduled = await local.schedule(Object.assign({
             id: ID, title: 'Are you OK?', text: 'Test of the answer buttons', actions: GROUP,
@@ -180,6 +183,10 @@ async function run(config) {
             http: { url: config.answer, headers: { Authorization: 'Bearer ' + config.token }, body: { visit: visit } }
         }, config.options));
         if (config.update) await local.update(Object.assign({ id: ID }, config.update));
+        if (config.regroup) {
+            while (!await local.isTriggered(ID)) await wait(100);
+            await local.addActions(GROUP, config.regroup);
+        }
         await report('armed', { scheduled: scheduled, visit: visit });
     }
     if (config.suite === 'push' || config.suite === 'real') {
