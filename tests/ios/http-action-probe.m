@@ -1,5 +1,6 @@
 // Runs the production class APPNotificationHttp on macOS against the server of ios-http-action.test.js.
-// Arguments: server url, storage directory, scenario. Prints one JSON line.
+// Arguments: server url, storage directory, scenario, for the scenario "push" also the custom keys of the push as JSON.
+// Prints one JSON line.
 #import <Foundation/Foundation.h>
 #import "APPNotificationHttp.h"
 
@@ -29,6 +30,13 @@
 @end
 @implementation FakeResponse @end
 
+// iOS creates the trigger of a push, there is no public initializer
+@interface FakePushTrigger : NSObject <NSCopying> @end
+@implementation FakePushTrigger
+- (BOOL)isKindOfClass:(Class)type { return type == UNPushNotificationTrigger.class || [super isKindOfClass:type]; }
+- (id)copyWithZone:(NSZone*)zone { return self; }
+@end
+
 @interface NextDelegate : NSObject <UNUserNotificationCenterDelegate>
 @property NSUInteger responses;
 @end
@@ -39,16 +47,21 @@
 }
 @end
 
-static id response(NSString* plugin, NSString* action, NSDictionary* http) {
+static id response(NSDictionary* info, id trigger, NSString* action) {
     UNMutableNotificationContent* content = [UNMutableNotificationContent new];
-    NSMutableDictionary* info = [@{ @"id": @101, @"meta": @{ @"plugin": plugin } } mutableCopy];
-    if (http) info[@"http"] = [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:http options:0 error:NULL] encoding:NSUTF8StringEncoding];
     content.userInfo = info;
     FakeResponse* fake = [FakeResponse new];
     fake.notification = [FakeNotification new];
-    fake.notification.request = [UNNotificationRequest requestWithIdentifier:@"101" content:content trigger:nil];
+    fake.notification.request = [UNNotificationRequest requestWithIdentifier:@"101" content:content trigger:trigger];
     fake.actionIdentifier = action;
     return fake;
+}
+
+/** What schedule() stores. */
+static NSDictionary* scheduled(NSString* plugin, NSDictionary* http) {
+    NSMutableDictionary* info = [@{ @"id": @101, @"meta": @{ @"plugin": plugin } } mutableCopy];
+    if (http) info[@"http"] = [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:http options:0 error:NULL] encoding:NSUTF8StringEncoding];
+    return info;
 }
 
 static void spin(BOOL (^until)(void), NSTimeInterval seconds) {
@@ -78,7 +91,14 @@ int main(int argc, const char** argv) { @autoreleasepool {
         spin(^BOOL { return [http.results.lastObject[@"state"] isEqual:@"sent"]; }, 5);
     } else {
         NSString* action = [scenario isEqual:@"click"] ? UNNotificationDefaultActionIdentifier : @"ACT_OK";
-        id tapped = response([scenario isEqual:@"foreign"] ? @"another-plugin" : own, action, [scenario isEqual:@"plain"] ? nil : option);
+        id tapped;
+        if ([scenario isEqual:@"push"]) {
+            NSMutableDictionary* info = [NSJSONSerialization JSONObjectWithData:[@(argv[4]) dataUsingEncoding:NSUTF8StringEncoding] options:NSJSONReadingMutableContainers error:NULL];
+            info[@"aps"] = @{ @"alert": @{ @"title": @"Are you OK?" }, @"category": @"ARE_YOU_OK" };
+            tapped = response(info, [FakePushTrigger new], action);
+        } else {
+            tapped = response(scheduled([scenario isEqual:@"foreign"] ? @"another-plugin" : own, [scenario isEqual:@"plain"] ? nil : option), nil, action);
+        }
         [http userNotificationCenter:center didReceiveNotificationResponse:tapped withCompletionHandler:done];
         spin(^BOOL { return completions > 0; }, 10);
         spin(^BOOL { return completions > 1; }, 0.3);

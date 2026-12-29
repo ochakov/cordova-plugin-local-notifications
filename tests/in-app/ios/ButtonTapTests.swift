@@ -88,7 +88,97 @@ final class ButtonTapTests: XCTestCase {
 
     func test7ButtonAfterTheUserSwipedTheAppAway() throws {
         try arm(delay: 25)
-        // App switcher, then throw the card off the screen
+        swipeAway()
+        try tap("I am OK")
+        try expectAnswer("ACT_OK")
+    }
+
+    // MARK: - Tests with a notification that the server sends
+
+    func testPush1AfterTheAppWasTerminated() throws {
+        armPush()
+        app.terminate()
+        _ = call("push")
+        try tap("I am OK")
+        let answer = try expectAnswer("ACT_OK")
+        XCTAssertNotEqual(app.state, .runningForeground)
+        try verify(answer, state: "sent")
+    }
+
+    func testPush2OpeningButtonAfterTheAppWasTerminated() throws {
+        armPush()
+        app.terminate()
+        _ = call("script", ["delay": 10_000])
+        _ = call("push")
+        try tap("No, panic!")
+        try expectAnswer("ACT_PANIC")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5), "a slow server delays the start of the app")
+        expectEvents("ACT_PANIC", "http")
+    }
+
+    func testPush3AfterTheUserSwipedTheAppAway() throws {
+        armPush()
+        swipeAway()
+        _ = call("push", ["direct": true])
+        try tap("I am OK")
+        try expectAnswer("ACT_OK")
+        XCTAssertNotEqual(app.state, .runningForeground)
+    }
+
+    func testPush4WhileTheAppIsOpen() throws {
+        armPush()
+        _ = call("push")
+        try tap("I am OK")
+        try expectAnswer("ACT_OK")
+        expectEvents("ACT_OK", "http")
+        XCTAssertNil(wait(for: "message", 0), "the push plugin got the message, too")
+    }
+
+    func testPush5Cancel() throws {
+        armPush()
+        app.terminate()
+        _ = call("push")
+        XCTAssertTrue(banner.waitForExistence(timeout: 60), "no notification")
+        launch("cancel")
+        let report = try XCTUnwrap(wait(for: "cancelled", 120)).data
+        let notification = try XCTUnwrap(report["notification"] as? [String: Any], "get() did not find the notification")
+        XCTAssertEqual(notification["text"] as? String, "Question of the server")
+        XCTAssertNil(notification["http"], "http option returned to JavaScript")
+        XCTAssertEqual(report["isPresent"] as? Bool, false)
+    }
+
+    func testPush6OrdinaryPushIsUntouched() throws {
+        armPush()
+        app.terminate()
+        _ = call("push", ["ordinary": true])
+        try tap("I am OK")
+        sleep(5)
+        XCTAssertEqual(answers(), 0)
+        launch("listen")
+        XCTAssertNotNil(wait(for: "message", 60) { $0["action"] as? String == "ACT_OK" && $0["hello"] as? String == "world" })
+    }
+
+    /// Only with --only testRealPush: somebody sends one of the requests that the driver prints, the test does the rest.
+    func testRealPush() throws {
+        armPush("real")
+        app.terminate()
+        _ = call("push", ["real": true])
+        try tap("I am OK", within: 600)
+        try expectAnswer("ACT_OK")
+        XCTAssertNotEqual(app.state, .runningForeground)
+    }
+
+    // MARK: - Steps
+
+    /// Start the app and let the page register the buttons. Nothing is scheduled, the server asks.
+    func armPush(_ suite: String = "push") {
+        launch(suite)
+        allowNotifications(until: "armed")
+        XCTAssertNotNil(wait(for: "armed", 120) { $0["canReceivePush"] as? Bool == true }, "the page did not register the buttons")
+    }
+
+    /// Close the app in the app switcher: open it, then throw the card off the screen.
+    func swipeAway() {
         let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999))
         bottom.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
                      withVelocity: .slow, thenHoldForDuration: 1)
@@ -97,11 +187,7 @@ final class ButtonTapTests: XCTestCase {
                    withVelocity: .fast, thenHoldForDuration: 0)
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 10), "still running, state \(app.state.rawValue)")
         XCUIDevice.shared.press(.home)
-        try tap("I am OK")
-        try expectAnswer("ACT_OK")
     }
-
-    // MARK: - Steps
 
     /// Start the app and let the page schedule a notification with buttons.
     func arm(delay: Int = 12, update: [String: Any]? = nil) throws {
@@ -118,17 +204,21 @@ final class ButtonTapTests: XCTestCase {
     }
 
     /// iOS asks only once per installation.
-    func allowNotifications() {
+    func allowNotifications(until type: String = "api") {
         let allow = springboard.buttons["Allow"]
-        for _ in 0..<60 where wait(for: "api", 0) == nil {
+        for _ in 0..<60 where wait(for: type, 0) == nil {
             if allow.waitForExistence(timeout: 1) { return allow.tap() }
         }
     }
 
+    var banner: XCUIElement {
+        springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Are you OK?'")).firstMatch
+    }
+
     /// Expand the banner of the test notification and tap one of its buttons.
-    func tap(_ button: String) throws {
-        let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Are you OK?'")).firstMatch
-        XCTAssertTrue(banner.waitForExistence(timeout: 60), "no notification")
+    func tap(_ button: String, within seconds: TimeInterval = 60) throws {
+        let banner = self.banner
+        XCTAssertTrue(banner.waitForExistence(timeout: seconds), "no notification")
         banner.press(forDuration: 1.2)
         let element = springboard.buttons[button].firstMatch
         XCTAssertTrue(element.waitForExistence(timeout: 10), "no button \(button): \(springboard.debugDescription)")

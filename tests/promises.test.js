@@ -48,7 +48,8 @@ const cases = [
     ['openNotificationSettings', [], 'openNotificationSettings'], ['openAlarmSettings', [], 'openAlarmSettings'],
     ['iOSClearBadge', [], 'clearBadge'], ['getUnusedAppRestrictionsStatus', [], 'getUnusedAppRestrictionsStatus'],
     ['openManageUnusedAppRestrictions', [], 'openManageUnusedAppRestrictions'],
-    ['getHttpResults', [], 'httpResults'], ['clearHttpResults', [], 'clearHttpResults']
+    ['getHttpResults', [], 'httpResults'], ['clearHttpResults', [], 'clearHttpResults'],
+    ['canReceivePush', [], 'canReceivePush']
 ];
 
 test('every asynchronous API resolves and rejects without a callback', async () => {

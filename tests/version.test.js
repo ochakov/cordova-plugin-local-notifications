@@ -14,7 +14,8 @@ test('all shipped version fields match package.json', () => {
 test('version synchronization handles releases and development versions without changing migrations', (t) => {
     const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'local-notifications-version-'));
     t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
-    const files = ['package.json', 'package-lock.json', 'plugin.xml', 'www/local-notification.js', 'src/android/Options.java'];
+    const files = ['package.json', 'package-lock.json', 'plugin.xml', 'push/plugin.xml', 'push/package.json',
+        'www/local-notification.js', 'src/android/Options.java'];
     for (const name of files) {
         fs.mkdirSync(path.dirname(path.join(fixture, name)), { recursive: true });
         fs.copyFileSync(path.join(root, name), path.join(fixture, name));

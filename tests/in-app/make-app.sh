@@ -29,10 +29,11 @@ run() {    # log file, command; shows the end of the log if the command fails
     --exclude '*.keystore' --exclude '/sign*' --exclude '/pepk.jar' --exclude '/.idea' --exclude '/.gradle' $project/ $app/
 cd $app
 
-for id in cordova-plugin-local-notification-tests cordova-plugin-local-notification; do
+for id in cordova-plugin-local-notification-tests cordova-plugin-local-notification-push cordova-plugin-local-notification; do
     [[ -d plugins/$id ]] && run remove cordova plugin remove $id --nosave
 done
 run add cordova plugin add $plugin --nosave
+[[ -d plugins/cordova-plugin-firebasex-messaging ]] && run add-push cordova plugin add $plugin/push --nosave
 run add-tests cordova plugin add $plugin/tests/in-app --nosave
 # With the platform: a bare "cordova prepare" does not run the hooks inside <platform name="ios">
 run prepare cordova prepare ${target%-release}
@@ -46,6 +47,10 @@ manifest = open(path).read()
 for name in 'firebase_analytics_collection_enabled', 'firebase_crashlytics_collection_enabled':
     manifest = re.sub(r'\s*<meta-data[^>]*android:name="%s"[^>]*/>' % name, '', manifest)
     manifest = manifest.replace('</application>', '    <meta-data android:name="%s" android:value="false" />\n    </application>' % name, 1)
+# Lets run-android.js send messages: normally only Google Play services may do that
+receiver = '    <receiver android:name="com.google.firebase.iid.FirebaseInstanceIdReceiver" android:exported="true" tools:remove="android:permission" />\n'
+if 'localnotifications.push' in manifest and receiver not in manifest:
+    manifest = manifest.replace('</application>', receiver + '    </application>', 1)
 open(path, 'w').write(manifest)
 PY
     cd platforms/android

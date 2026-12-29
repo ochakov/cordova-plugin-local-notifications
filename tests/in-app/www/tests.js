@@ -2,7 +2,7 @@
  * JavaScript tests of cordova-plugin-local-notification that run inside the page of the real app.
  * They do nothing before the app was started once with LN_TESTS, a JSON object:
  *   server  base url of tests/in-app/server.js
- *   suite   'api', 'arm', 'verify' or 'listen'; a start by a notification is always 'listen'
+ *   suite   'api', 'arm', 'push', 'real', 'cancel', 'verify' or 'listen'; a start by a notification is always 'listen'
  *   host    expected host of the page
  *   ready   CSS selector that proves that the client itself is running
  *   options for 'arm': merged into the notification
@@ -106,6 +106,10 @@ function apiTests(local, config) {
         async 'getHttpResults and clearHttpResults'() {
             await local.clearHttpResults();
             equal(await local.getHttpResults(), [], 'results');
+        },
+        async 'canReceivePush knows whether the server can send a notification'() {
+            // make-app.sh adds the plugin in the folder push to every app with this push plugin
+            equal(await local.canReceivePush(), cordova.platformId === 'ios' || !!window.FirebasexMessaging, 'canReceivePush');
         }
     };
 }
@@ -125,6 +129,22 @@ async function runTests(tests) {
     return results;
 }
 
+/** The addresses of this installation, for a push that really comes from Google or Apple. */
+async function pushTokens() {
+    const tokens = { errors: {} };
+    const ask = name => new Promise(resolve => window.FirebasexMessaging[name](resolve, error => {
+        tokens.errors[name] = error;
+        resolve(null);
+    }));
+    await ask('hasPermission');   // iOS asks Apple for its token only now
+    for (let i = 0; i < 30 && !(tokens.fcm && (tokens.apns || cordova.platformId !== 'ios')); i++) {
+        if (i) await wait(1000);
+        tokens.fcm = await ask('getToken');
+        tokens.apns = await ask('getAPNSToken');
+    }
+    return tokens;
+}
+
 async function run(config) {
     const local = cordova.plugins.notification.local;
     const report = (type, data) => native('report', config.server + '/' + type, JSON.stringify(data));
@@ -139,11 +159,13 @@ async function run(config) {
         });
     }
     local.fireQueuedEvents();
+    // The other pushes, which this plugin leaves alone
+    if (window.FirebasexMessaging) window.FirebasexMessaging.onMessageReceived(data => report('message', data), console.error);
 
     for (let i = 0; i < 120 && !document.querySelector(config.ready); i++) await wait(500);
 
     // The app may have been installed over an older one, with the notification of an earlier run
-    if (config.suite === 'api' || config.suite === 'arm') await local.cancel(ID);
+    if (['api', 'arm', 'push', 'real'].includes(config.suite)) await local.cancel(ID);
 
     if (config.suite === 'api') {
         await report('api', { page: location.href, title: document.title, results: await runTests(apiTests(local, config)) });
@@ -159,6 +181,20 @@ async function run(config) {
         }, config.options));
         if (config.update) await local.update(Object.assign({ id: ID }, config.update));
         await report('armed', { scheduled: scheduled, visit: visit });
+    }
+    if (config.suite === 'push' || config.suite === 'real') {
+        // What the app does once, so that the server can ask a question later
+        await local.clearHttpResults();
+        await local.addActions(GROUP, ACTIONS);
+        const allowed = await local.requestPermission();
+        const tokens = config.suite === 'real' ? await pushTokens() : undefined;
+        await report('armed', { allowed: allowed, canReceivePush: await local.canReceivePush(), tokens: tokens, visit: Date.now() });
+    }
+    if (config.suite === 'cancel') {
+        const notification = await local.get(ID);
+        await local.cancel(ID);
+        await wait(1000);
+        await report('cancelled', { notification: notification, isPresent: await local.isPresent(ID) });
     }
     if (config.suite === 'verify') {
         await wait(1000);

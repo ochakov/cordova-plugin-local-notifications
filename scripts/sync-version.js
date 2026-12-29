@@ -10,6 +10,8 @@ function syncVersion(root, check = false) {
 
     const replacements = [
         ['plugin.xml', /(<plugin\b[^>]*\bversion=")[^"]+("[^>]*>)/],
+        ['push/plugin.xml', /(<plugin\b[^>]*\bversion=")[^"]+("[^>]*>)/],
+        ['push/package.json', /("version": ")[^"]+(")/],
         ['www/local-notification.js', /(version: ')[^']+(' \/\/ Current plugin version)/],
         ['src/android/Options.java', /(String PLUGIN_VERSION = ")[^"]+(";)/]
     ];

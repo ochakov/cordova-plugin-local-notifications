@@ -52,6 +52,7 @@ test('native bridge methods and query wrappers forward their final error callbac
         ['hasPermission', [], 'hasPermission'],
         ['requestPermission', [], 'requestPermission'],
         ['canScheduleExactAlarms', [], 'canScheduleExactAlarms'],
+        ['canReceivePush', [], 'canReceivePush'],
         ['clear', [[1, 2]], 'clear'], ['clearAll', [], 'clearAll'],
         ['cancel', [1], 'cancel'], ['cancelAll', [], 'cancelAll'],
         ['isPresent', [1], 'type'], ['isScheduled', [1], 'type'],

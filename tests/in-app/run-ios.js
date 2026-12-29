@@ -27,13 +27,35 @@ const { values: args } = parseArgs({ options: {
         const installed = spawnSync('xcrun', ['simctl', 'install', args.udid, args.app], { encoding: 'utf8' });
         if (installed.status !== 0) throw new Error(installed.stderr);
     }
-    const server = await start();
+    // The JSON that Apple delivers to the phone. FCM sends strings and adds its message id, a server that talks to Apple
+    // directly can also send an object ("direct"). "ordinary" is a push that has nothing to do with this plugin.
+    // "real" only prints what somebody has to send, for --only testRealPush.
+    const push = ({ direct, ordinary, real }, visit) => {
+        const question = { id: 990101, title: 'Are you OK?', text: 'Question of the server', actions: 'LN_TEST',
+            http: { url: server.answerUrl, headers: { Authorization: 'Bearer one-time-token' }, body: { visit } } };
+        const payload = { aps: { alert: { title: question.title, body: question.text }, sound: 'default', category: question.actions } };
+        Object.assign(payload, ordinary ? { hello: 'world' } : { local_notification: direct ? question : JSON.stringify(question) });
+        if (real) return printRequests(payload, server.log.find(entry => entry.type === 'armed').data.tokens);
+        if (!direct) payload['gcm.message_id'] = `test-${Date.now()}`;
+        const sent = spawnSync('xcrun', ['simctl', 'push', args.udid, args.bundle, '-'], { input: JSON.stringify(payload), encoding: 'utf8' });
+        if (sent.status !== 0) console.log(`error: simctl push: ${sent.stderr}`);
+    };
+    const printRequests = (payload, { fcm, apns, errors }) => {
+        const headers = { 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-expiration': `${Math.floor(Date.now() / 1000) + 600}`, 'apns-collapse-id': '990101' };
+        const google = fcm ? `POST https://fcm.googleapis.com/v1/projects/<project>/messages:send\n${JSON.stringify({ message: { token: fcm, apns: { headers, payload } } }, null, 2)}`
+            : `not possible, the app has no FCM token: ${errors.getToken}`;
+        console.log(`Send one of these within 10 minutes.
+Through Google: ${google}
+To Apple: POST https://api.sandbox.push.apple.com/3/device/${apns}\n${JSON.stringify({ ...headers, 'apns-topic': args.bundle }, null, 2)}\n${JSON.stringify(payload, null, 2)}`);
+    };
+    const server = await start(8787, push);
     // xcodebuild hands TEST_RUNNER_<name> to the tests as <name>
     const env = { ...process.env, TEST_RUNNER_LN_SERVER: server.url, TEST_RUNNER_LN_ANSWER: server.answerUrl, TEST_RUNNER_LN_TOKEN: 'one-time-token',
         TEST_RUNNER_LN_BUNDLE_ID: args.bundle, TEST_RUNNER_LN_HOST: args.host, TEST_RUNNER_LN_READY: args.ready };
     const xcodebuild = spawn('xcodebuild', ['test', '-project', path.join(out, 'ButtonTapTests.xcodeproj'), '-scheme', 'ButtonTapTests',
         '-destination', `platform=iOS Simulator,id=${args.udid}`, '-derivedDataPath', path.join(out, 'dd'), '-parallel-testing-enabled', 'NO',
-        ...args.only.map(name => `-only-testing:ButtonTapTests/ButtonTapTests/${name}`)], { env });
+        ...args.only.map(name => `-only-testing:ButtonTapTests/ButtonTapTests/${name}`),
+        ...(args.only.length ? [] : ['-skip-testing:ButtonTapTests/ButtonTapTests/testRealPush'])], { env });
     let rest = '';
     const all = fs.createWriteStream(path.join(out, 'xcodebuild.log'));
     const show = chunk => {

@@ -1,32 +1,16 @@
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 const { test } = require('node:test');
+const { missing, run } = require('./jvm');
 
-// Runs HttpAction, HttpActionSender and HttpActionWorker on the JVM: with the org.json of the Android SDK,
-// a real HTTP server, and small doubles for the rest of Android and for WorkManager.
-const sdk = process.env.ANDROID_HOME || path.join(os.homedir(), 'Library/Android/sdk');
-const json = fs.existsSync(path.join(sdk, 'sources')) && fs.readdirSync(path.join(sdk, 'sources')).sort().reverse()
-    .map(name => path.join(sdk, 'sources', name, 'org/json')).find(directory => fs.existsSync(directory));
-const missing = spawnSync('javac', ['-version']).status !== 0 ? 'A JDK is required' :
-    !json ? 'Sources of an Android platform are required (sdkmanager "sources;android-36")' : false;
-
-const annotation = (pkg, name, body = '', target = '') => [`${pkg.replaceAll('.', '/')}/${name}.java`, `package ${pkg}; ${target} public @interface ${name} {${body}}`];
-const TYPE_USE = '@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)';
+// Runs HttpAction, HttpActionSender and HttpActionWorker on the JVM: with a real HTTP server, and small doubles for
+// Android and WorkManager.
 const work = (name, body) => [`androidx/work/${name}.java`, `package androidx.work; import java.util.*; import java.util.concurrent.TimeUnit; ${body}`];
 const plugin = (name, body) => [`de/appplant/cordova/plugin/localnotification/${name}.java`, `package de.appplant.cordova.plugin.localnotification;
 import org.json.*; import java.util.*; ${body}`];
 
-const sources = Object.fromEntries([
-    annotation('android.compat.annotation', 'UnsupportedAppUsage', 'long trackingBug() default 0; int maxTargetSdk() default 0;'),
-    annotation('android.annotation', 'SystemApi', 'enum Client {MODULE_LIBRARIES} Client client() default Client.MODULE_LIBRARIES;'),
-    annotation('libcore.util', 'NonNull', '', TYPE_USE), annotation('libcore.util', 'Nullable', '', TYPE_USE), annotation('androidx.annotation', 'NonNull'),
+const doubles = [
     ['android/os/Build.java', `package android.os; public class Build {
 public static class VERSION {public static int SDK_INT=36;} public static class VERSION_CODES {public static final int S=31;}}`],
-    ['android/util/Log.java', `package android.util; public class Log {public static final StringBuilder all=new StringBuilder();
-public static int d(String t,String s){all.append(s).append('\\n');return 0;} public static int e(String t,String s,Throwable e){all.append(s).append(e).append('\\n');return 0;}}`],
     ['android/content/Context.java', `package android.content; import java.util.*; public class Context {
 public static final int MODE_PRIVATE=0; public final Map<String,Prefs> files=new HashMap<>(); public Context getApplicationContext(){return this;}
 public SharedPreferences getSharedPreferences(String name,int mode){return files.computeIfAbsent(name,n->new Prefs());}
@@ -158,6 +142,24 @@ public class HttpActionTest {
         reset();
         tap(http().put("url", "https://exa mple"), "ACT_OK", null);
         check(work() != ListenableWorker.Result.SUCCESS, "invalid url");
+        // schedule() rejects these, but nobody has checked a request that came as a push
+        for (JSONObject invalid : new JSONObject[] {http().put("url", null), http().put("url", JSONObject.NULL), http().put("url", ""), http().put("url", "/relative"),
+            http().put("url", "ftp://127.0.0.1/"), http().put("method", "GET"), http().put("method", 5),
+            http().put("headers", new JSONObject().put("Authorization", "Bearer secret\\nX"))}) {
+            reset();
+            tap(invalid, "ACT_OK", null);
+            equal(work(), "FAILURE", "work of " + invalid);
+            equal(received.size() + result().getString("state") + result().getInt("attempts"), "0failed1", "result of " + invalid);
+            check(!result().getString("error").isEmpty() && !stored().contains("secret"), "error or token of " + invalid);
+        }
+        reset();
+        tap(http().put("headers", new JSONObject().put("Authorization", "Bearer secret\\n")), "ACT_OK", null);
+        equal(work() + received.get(0).headers.getFirst("Authorization"), "SUCCESSBearer secret", "line break at the end of a token");
+        reset();
+        JSONObject nothing = http();
+        for (String key : new String[] {"method", "headers", "body", "actions", "expiresAt"}) nothing.put(key, JSONObject.NULL);
+        tap(nothing, "ACT_OK", null);
+        equal(work() + received.get(0).method, "SUCCESSPOST", "null counts as missing");
         reset();
         tap(http().put("expiresAt", 1000), "ACT_OK", null);
         equal(work(), "FAILURE", "expired");
@@ -214,21 +216,9 @@ public class HttpActionTest {
         } catch (Throwable e) { e.printStackTrace(); System.exit(1); }
     }
 }`]
-]);
+];
 
 test('Android http action: storage, sending, retries and what is left behind', { skip: missing }, () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'notification-http-'));
-    try {
-        const files = Object.entries(sources).map(([name, text]) => {
-            const target = path.join(root, name);
-            fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, text); return target;
-        });
-        for (const name of ['JSON', 'JSONArray', 'JSONException', 'JSONObject', 'JSONStringer', 'JSONTokener']) files.push(path.join(json, `${name}.java`));
-        for (const name of ['HttpAction', 'HttpActionSender', 'HttpActionWorker']) files.push(path.resolve(__dirname, `../src/android/http/${name}.java`));
-        const compiled = spawnSync('javac', ['-nowarn', '-d', root, ...files], { encoding: 'utf8', timeout: 60000 });
-        assert.equal(compiled.status, 0, compiled.stderr);
-        const result = spawnSync('java', ['-cp', root, 'HttpActionTest'], { encoding: 'utf8', timeout: 60000 });
-        assert.equal(result.status, 0, result.stderr);
-        assert.match(result.stdout, /HTTP_ACTION_ALL_PASS/);
-    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    const files = ['HttpAction', 'HttpActionSender', 'HttpActionWorker'].map(name => `src/android/http/${name}.java`);
+    assert.match(run(doubles, files, 'HttpActionTest'), /HTTP_ACTION_ALL_PASS/);
 });

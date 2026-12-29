@@ -4,6 +4,7 @@
  *                 POST /script   {"statuses": [503, 200], "delay": 0} answers of the next requests, the last one repeats
  *                 POST /reset    start of a test: empty log, answer 200
  *                 POST /down, POST /up   close or open the answer port
+ *                 POST /push     the driver sends a push with this data (only iOS, where the tests run in another process)
  *   answer port   POST /answer   what a notification button sends. Counts for the test that scheduled the notification,
  *                                see 'armed'. A request that the end of an earlier test interrupted comes again, as it
  *                                should: it is logged as 'earlier' and gets a 200.
@@ -18,7 +19,7 @@ function read(request) {
     });
 }
 
-exports.start = async function (port = 8787) {
+exports.start = async function (port = 8787, push = () => {}) {
     const log = [], history = [];   // history survives a reset
     let statuses = [200], answers = 0, delay = 0, visit = null;
     const add = (type, data, headers) => {
@@ -46,6 +47,7 @@ exports.start = async function (port = 8787) {
         else if (type === 'reset') { log.length = 0; statuses = [200]; delay = answers = 0; visit = null; add('reset', data); }
         else if (type === 'down') await down();
         else if (type === 'up') { if (!answer.listening) await listen(answer, port + 1); }
+        else if (type === 'push') push(data, visit);
         else if (type !== 'log') {
             if (type === 'armed') visit = data.visit;
             add(type, data);

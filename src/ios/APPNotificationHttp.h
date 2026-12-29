@@ -28,7 +28,13 @@ extern NSString* const APPNotificationHttpDidFinishNotification;
 /** Requests are stored in this directory. The app uses sharedInstance, unit tests a folder of their own. */
 - (instancetype) initWithDirectory:(NSURL*)directory;
 
-/** YES for notifications scheduled by this plugin, never for remote pushes. */
+/**
+ * The options of a notification of this plugin, otherwise nil: what schedule() stored, or what the server put into a
+ * push under the key local_notification. Every other push belongs to the next delegate.
+ */
++ (NSDictionary*) optionsOf:(UNNotificationRequest*)request;
+
+/** YES if there are options. */
 + (BOOL) isPluginNotification:(UNNotificationRequest*)request;
 
 /**

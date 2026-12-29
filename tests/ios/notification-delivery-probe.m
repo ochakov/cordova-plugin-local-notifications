@@ -14,7 +14,7 @@ static void check(BOOL condition, NSString* message) {
 }
 
 @interface NotificationProbe : NSObject
-@property id request;
+@property UNNotificationRequest* request;
 @end
 @implementation NotificationProbe @end
 @interface ResponseProbe : NSObject
@@ -22,15 +22,11 @@ static void check(BOOL condition, NSString* message) {
 @property NSString* actionIdentifier;
 @end
 @implementation ResponseProbe @end
-@interface PushTriggerProbe : NSObject @end
+@interface PushTriggerProbe : NSObject <NSCopying> @end
 @implementation PushTriggerProbe
 - (BOOL)isKindOfClass:(Class)type { return type == UNPushNotificationTrigger.class || [super isKindOfClass:type]; }
+- (id)copyWithZone:(NSZone*)zone { return self; }
 @end
-@interface RequestProbe : NSObject
-@property id trigger;
-@property UNNotificationContent* content;
-@end
-@implementation RequestProbe @end
 
 @interface PreviousDelegate : NSObject <UNUserNotificationCenterDelegate>
 @property NSUInteger presentations;
@@ -72,6 +68,14 @@ static NotificationProbe* notification(NSString* plugin, BOOL foreground, BOOL s
                           @"iOSForeground": @(foreground), @"silent": @(silent) };
     NotificationProbe* result = [NotificationProbe new];
     result.request = [UNNotificationRequest requestWithIdentifier:@"1" content:content trigger:nil];
+    return result;
+}
+
+static NotificationProbe* pushed(NSDictionary* userInfo) {
+    UNMutableNotificationContent* content = [UNMutableNotificationContent new];
+    content.userInfo = userInfo;
+    NotificationProbe* result = [NotificationProbe new];
+    result.request = [UNNotificationRequest requestWithIdentifier:@"1" content:content trigger:(id)[PushTriggerProbe new]];
     return result;
 }
 
@@ -127,11 +131,8 @@ int main() { @autoreleasepool {
     check(completions == 1 && previous.responses == 0 && [plugin.events containsObject:@"click"], @"local click completes once and fires local event");
 
     NotificationProbe* foreign = notification(@"another-plugin", YES, NO);
-    NotificationProbe* remote = [NotificationProbe new];
-    RequestProbe* remoteRequest = [RequestProbe new]; remoteRequest.trigger = [PushTriggerProbe new];
-    remoteRequest.content = [UNMutableNotificationContent new]; remote.request = remoteRequest;
     // Even remote payloads bearing our metadata belong to the push delegate.
-    ((UNMutableNotificationContent*)remoteRequest.content).userInfo = ((UNNotificationRequest*)local.request).content.userInfo;
+    NotificationProbe* remote = pushed(local.request.content.userInfo);
     for (NotificationProbe* other in @[foreign, remote]) {
         [plugin.events removeAllObjects];
         NSUInteger presentations = previous.presentations, responses = previous.responses;
@@ -141,6 +142,24 @@ int main() { @autoreleasepool {
         response.notification = other; completions = 0;
         [plugin userNotificationCenter:center didReceiveNotificationResponse:(id)response withCompletionHandler:respond];
         check(completions == 1 && previous.responses == responses + 1 && plugin.events.count == 0, @"other notification response is forwarded without local events");
+    }
+
+    // Unless the server sent the push for this plugin: then it is treated like a local notification.
+    for (NSNumber* foreground in @[@YES, @NO]) {
+        NSString* json = foreground.boolValue ? @"{\"id\":101,\"http\":{\"url\":\"https://example.com\"}}" : @"{\"id\":101,\"iOSForeground\":false}";
+        NotificationProbe* question = pushed(@{ @"aps": @{}, @"local_notification": json });
+        APPNotificationOptions* questionOptions = question.request.options;
+        check(questionOptions.id.intValue == 101 && !questionOptions.userInfo[@"http"] && !questionOptions.userInfo[@"aps"], @"options come from the push, without the request");
+        [plugin.events removeAllObjects];
+        NSUInteger presentations = previous.presentations, responses = previous.responses;
+        completions = 0;
+        [plugin userNotificationCenter:center willPresentNotification:(id)question withCompletionHandler:present];
+        check(completions == 1 && previous.presentations == presentations && [plugin.events isEqual:@[@"trigger"]], @"own push is presented by this plugin");
+        check(((flags & UNNotificationPresentationOptionBanner) != 0) == foreground.boolValue, @"banner of an own push by default, off with iOSForeground: false");
+        response.notification = question; response.actionIdentifier = @"ACT_OK"; completions = 0;
+        [plugin userNotificationCenter:center didReceiveNotificationResponse:(id)response withCompletionHandler:respond];
+        check(previous.responses == responses && [plugin.events isEqual:(@[@"trigger", @"clear", @"ACT_OK"])], @"button of an own push fires the events of this plugin");
+        if (!foreground.boolValue) check(completions == 1, @"a button without a request completes at once");
     }
     NSObject* optional = [NSObject new];
     for (id delegate in @[optional, NSNull.null]) {

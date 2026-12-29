@@ -79,13 +79,15 @@ These are native logic checks, not a device UI test of banners, sound, permissio
 
 ## Requests From Action Buttons
 
-These tests cover the `http` option. The first three run with `npm test`:
+These tests cover the `http` option and notifications that the server sends. They run with `npm test`:
 
 | File | What it runs | Needs |
 |---|---|---|
 | `http-option.test.js` | the JavaScript API: validation before anything is scheduled, the string that native code gets, dates of another frame, no token in the log, results and the `http` event | Node.js |
 | `android-http-action.test.js` | `HttpAction`, `HttpActionSender` and `HttpActionWorker` on the JVM against a local HTTP server, with small doubles for Android and WorkManager | a JDK and the sources of an Android platform (`sdkmanager "sources;android-36"`), otherwise skipped |
-| `ios-http-action.test.js` | `APPNotificationHttp`, compiled for macOS, against a local HTTP server: answers, retries, redirects, expiry, a server that is down, a store that cannot be read yet, foreign notifications | macOS with the Xcode command line tools, otherwise skipped |
+| `android-push.test.js` | both classes of the plugin in the folder `push` on the JVM: which messages it takes, what goes on to firebasex, no token in the log | the same as `android-http-action.test.js` |
+| `ios-http-action.test.js` | `APPNotificationHttp`, compiled for macOS, against a local HTTP server: answers, retries, redirects, expiry, a server that is down, a store that cannot be read yet, foreign notifications, pushes with and without `local_notification`, requests that can never be sent | macOS with the Xcode command line tools, otherwise skipped |
+| `ios-notifications.test.js` | the delegate methods of `APPLocalNotification`: a push of the server gets a banner and fires the events of this plugin, every other push goes to firebasex | the same |
 
 A skipped test is not a passed test: look for `skipped 0` at the end of the output.
 
@@ -93,7 +95,7 @@ A skipped test is not a passed test: look for `skipped 0` at the end of the outp
 
 `in-app/` tests the plugin inside a real app, in the page of its real web client, by tapping the buttons of real notifications. It contains a test-only plugin (`cordova-plugin-local-notification-tests`) with the JavaScript tests, a mock server, and a driver for each platform. **Never add the test plugin to an app that you distribute.** It does nothing until a driver starts the app.
 
-Build the test app. This makes a throwaway copy of the project, adds this version of the plugin and the test plugin to the copy, switches off Firebase Analytics and Crashlytics there, and prints the path of the app:
+Build the test app. This makes a throwaway copy of the project, adds this version of the plugin and the test plugin to the copy, switches off Firebase Analytics and Crashlytics there, and prints the path of the app. If the project has `cordova-plugin-firebasex-messaging`, it also adds the plugin in the folder `push`, and lets every app send FCM messages to the test app, which otherwise only Google Play services may do:
 
 ```sh
 zsh tests/in-app/make-app.sh <project> <directory> android          # debug build
@@ -125,7 +127,24 @@ The defaults are for the Patrol-IT app. For another app pass `--package` (Androi
 | `restricted` | | the button works with the battery setting "Restricted" |
 | `locked` | | the button works on the lock screen, and the device stays locked |
 | `needsAuth` | | with `needsAuth: true` nothing is sent before the device was unlocked |
+| `push` | `testPush1AfterTheAppWasTerminated` | a message of the server shows the notification although the app is not running, and its button sends |
+| `pushOpens` | `testPush2OpeningButtonAfterTheAppWasTerminated` | the same with a button that opens the app; JavaScript gets the event of the button and the result |
+| `pushClosed` | `testPush3AfterTheUserSwipedTheAppAway` | the same after the user closed the app; on iOS with a push as Apple gets it without FCM |
+| `pushWhileOpen` | `testPush4WhileTheAppIsOpen` | the notification also shows while the app is open, and firebasex does not get the message |
+| `pushCancel` | `testPush5Cancel` | `get()` and `cancel()` work for a notification of the server |
+| `pushOrdinary` | `testPush6OrdinaryPushIsUntouched` | every other push goes to firebasex as before |
+| `pushReplaces` | | the server asks again with the `id` of a question that the app had scheduled: one notification, and the answer is the one to the server's question |
+| `pushStopped` | | after "Force stop" Android delivers nothing |
 
 Every Android test also fails if the token of the request shows up in the log of the phone. A failed Android test leaves a screenshot in `--out`, iOS leaves `xcodebuild.log`; both leave `server-log.json` with everything that the server got. An entry `earlier` in it is a request of a test before: the app ended while the request was running, so it came again. To add a JavaScript test, add a function to `apiTests` in `in-app/www/tests.js`; it runs on both platforms without a change of the drivers.
+
+In these tests the drivers hand the push to the app on the device. Two more tests wait for one that really comes from Google or Apple. They only run by name, print the request, and somebody who has the credentials sends it within 10 minutes:
+
+```sh
+node tests/in-app/run-android.js --serial <device> --app <apk> --only pushReal
+node tests/in-app/run-ios.js --udid <simulator> --app <app> --only testRealPush
+```
+
+For an app without `cordova-plugin-firebasex-messaging` name the tests to run with `--only`: the push tests fail there.
 
 Not covered: a real iPhone (a simulator does not suspend and end apps the way a phone does), a tap after iOS started the app for a location event, the battery savers of phone manufacturers, and clients that are logged in.

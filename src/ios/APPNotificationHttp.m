@@ -22,6 +22,12 @@ static NSTimeInterval const kBackgroundResultTime = 1;
 static NSTimeInterval const kDefaultLifetime = 24 * 60 * 60;
 static NSUInteger const kMaxEntries = 100;
 
+/** Space at the ends has no meaning in HTTP, but a token often ends with a line break, for example from a Base64 encoder. */
+static NSString* headerValue(id value)
+{
+    return [[NSString stringWithFormat:@"%@", value] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
 typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpFailed };
 
 @interface APPNotificationHttp ()
@@ -100,14 +106,38 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 
 #pragma mark - UNUserNotificationCenterDelegate
 
-+ (BOOL) isPluginNotification:(UNNotificationRequest*)request
++ (NSDictionary*) optionsOf:(UNNotificationRequest*)request
 {
-    if ([request.trigger isKindOfClass:UNPushNotificationTrigger.class]) return NO;
-    id meta = request.content.userInfo[@"meta"];
-    if (![meta isKindOfClass:NSDictionary.class]) return NO;
+    NSDictionary* info = request.content.userInfo;
+    if ([request.trigger isKindOfClass:UNPushNotificationTrigger.class]) {
+        NSMutableDictionary* options = [self dictionaryFromJSON:info[@"local_notification"]];
+        if (![options[@"id"] isKindOfClass:NSNumber.class]) return nil;
+        // JavaScript sets this default in schedule()
+        if (!options[@"iOSForeground"]) options[@"iOSForeground"] = @YES;
+        return options;
+    }
+    id meta = info[@"meta"];
+    if (![meta isKindOfClass:NSDictionary.class]) return nil;
     id plugin = meta[@"plugin"];
     return [plugin isEqual:@"cordova-plugin-local-notification"] ||
-           [plugin isEqual:@"cordova-plugin-local-notifications-continued"];
+           [plugin isEqual:@"cordova-plugin-local-notifications-continued"] ? info : nil;
+}
+
++ (BOOL) isPluginNotification:(UNNotificationRequest*)request
+{
+    return [self optionsOf:request] != nil;
+}
+
+/** A JSON object, as text or already parsed. null counts as missing, as on Android. nil if it is anything else. */
++ (NSMutableDictionary*) dictionaryFromJSON:(id)value
+{
+    if ([value isKindOfClass:NSString.class]) {
+        value = [NSJSONSerialization JSONObjectWithData:[value dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+    }
+    if (![value isKindOfClass:NSDictionary.class]) return nil;
+    NSMutableDictionary* result = [value mutableCopy];
+    [result removeObjectsForKeys:[value allKeysForObject:NSNull.null]];
+    return result;
 }
 
 /** Only reached while no plugin instance is in front of this object. */
@@ -173,29 +203,26 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 /** The entry to store for this tap, or nil if its button does not send anything. */
 - (NSMutableDictionary*) entryForResponse:(UNNotificationResponse*)response
 {
-    NSDictionary* options = response.notification.request.content.userInfo;
+    NSDictionary* options = [APPNotificationHttp optionsOf:response.notification.request];
+    NSDictionary* http = [APPNotificationHttp dictionaryFromJSON:options[@"http"]];
     NSString* action = response.actionIdentifier;
-    NSDictionary* http = nil;
-    if ([options[@"http"] isKindOfClass:NSString.class]) {
-        NSData* json = [options[@"http"] dataUsingEncoding:NSUTF8StringEncoding];
-        http = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
-    }
-    if (![http isKindOfClass:NSDictionary.class]) return nil;
+    if (!http) return nil;
     // Tapping the notification itself or dismissing it is not an answer.
     if ([action isEqual:UNNotificationDefaultActionIdentifier] || [action isEqual:UNNotificationDismissActionIdentifier]) return nil;
-    if (http[@"actions"] && ![http[@"actions"] containsObject:action]) return nil;
+    if ([http[@"actions"] isKindOfClass:NSArray.class] && ![http[@"actions"] containsObject:action]) return nil;
 
     NSMutableDictionary* entry = [NSMutableDictionary dictionary];
     entry[@"requestId"] = [NSUUID UUID].UUIDString.lowercaseString;
     entry[@"notification"] = options[@"id"];
     entry[@"action"] = action;
     entry[@"tappedAt"] = [self now];
-    entry[@"expiresAt"] = http[@"expiresAt"] ?: @([[self now] longLongValue] + (long long)(kDefaultLifetime * 1000));
+    entry[@"expiresAt"] = [http[@"expiresAt"] isKindOfClass:NSNumber.class] ? http[@"expiresAt"]
+        : @([[self now] longLongValue] + (long long)(kDefaultLifetime * 1000));
     entry[@"state"] = @"pending";
     entry[@"attempts"] = @0;
     entry[@"url"] = http[@"url"];
     entry[@"method"] = http[@"method"] ?: @"POST";
-    entry[@"headers"] = http[@"headers"] ?: @{};
+    entry[@"headers"] = [http[@"headers"] isKindOfClass:NSDictionary.class] ? http[@"headers"] : @{};
     entry[@"body"] = http[@"body"];
     if ([response isKindOfClass:UNTextInputNotificationResponse.class]) {
         entry[@"text"] = ((UNTextInputNotificationResponse*)response).userText;
@@ -215,8 +242,8 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
     NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:entry[@"url"]]];
     request.HTTPMethod = entry[@"method"];
     [request setValue:@"application/json; charset=utf-8" forHTTPHeaderField:@"Content-Type"];
-    [entry[@"headers"] enumerateKeysAndObjectsUsingBlock:^(NSString* name, NSString* value, BOOL* stop) {
-        [request setValue:value forHTTPHeaderField:name];
+    [entry[@"headers"] enumerateKeysAndObjectsUsingBlock:^(NSString* name, id value, BOOL* stop) {
+        [request setValue:headerValue(value) forHTTPHeaderField:name];
     }];
     [request setValue:entry[@"requestId"] forHTTPHeaderField:@"Idempotency-Key"];
     return request;
@@ -237,7 +264,7 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
         [self->_sending removeObject:entry[@"requestId"]];
         completion();
     };
-    if (![entry[@"state"] isEqual:@"pending"] || [self finishIfExpired:entry]) { ended(); return; }
+    if (![entry[@"state"] isEqual:@"pending"] || [self finishIfExpired:entry] || [self finishIfInvalid:entry]) { ended(); return; }
 
     NSData* body;
     NSMutableURLRequest* request = [self requestForEntry:entry body:&body];
@@ -355,6 +382,23 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 {
     if ([entry[@"expiresAt"] longLongValue] > [[self now] longLongValue]) return NO;
     entry[@"error"] = @"expired";
+    [self finish:entry state:@"failed"];
+    return YES;
+}
+
+/** schedule() checks the request in JavaScript, but nobody has checked one that came as a push. */
+- (BOOL) finishIfInvalid:(NSMutableDictionary*)entry
+{
+    NSURL* url = [entry[@"url"] isKindOfClass:NSString.class] ? [NSURL URLWithString:entry[@"url"]] : nil;
+    BOOL isUrl = url.host.length && [@[@"http", @"https"] containsObject:url.scheme.lowercaseString ?: @""];
+    NSString* error = !isUrl ? @"invalid url" : ![@[@"POST", @"PUT", @"PATCH"] containsObject:entry[@"method"]] ? @"invalid method" : nil;
+    for (NSString* name in entry[@"headers"]) {
+        // iOS would leave this header out. Only the name in the error, the value may be a token
+        NSRange lineBreak = [headerValue(entry[@"headers"][name]) rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet];
+        if (lineBreak.location != NSNotFound) error = [@"invalid header " stringByAppendingString:name];
+    }
+    if (!error) return NO;
+    entry[@"error"] = error;
     [self finish:entry state:@"failed"];
     return YES;
 }

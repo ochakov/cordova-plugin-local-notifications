@@ -56,4 +56,6 @@
 - (void) httpResults:(CDVInvokedUrlCommand*)command;
 - (void) clearHttpResults:(CDVInvokedUrlCommand*)command;
 
+- (void) canReceivePush:(CDVInvokedUrlCommand*)command;
+
 @end

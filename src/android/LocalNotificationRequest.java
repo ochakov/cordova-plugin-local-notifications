@@ -127,6 +127,17 @@ public class LocalNotificationRequest {
     }
 
     /**
+     * Show a notification now that does not come from JavaScript, for example one that the server sent.
+     * @param options Like the options of schedule() in JavaScript, but without a trigger.
+     */
+    public static void showNow(Context context, JSONObject options) throws JSONException {
+        options.put("trigger", new JSONObject().put("at", System.currentTimeMillis()));
+        options.put("meta", new JSONObject()
+            .put("plugin", "cordova-plugin-local-notification").put("version", Options.PLUGIN_VERSION));
+        new LocalNotificationRequest(context, options).scheduleNext();
+    }
+
+    /**
      * Get application context.
      */
     public Context getContext() {

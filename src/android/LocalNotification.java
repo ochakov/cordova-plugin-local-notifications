@@ -213,6 +213,8 @@ public class LocalNotification extends CordovaPlugin {
                 } else if (action.equals("clearHttpResults")) {
                     HttpAction.clearResults(getContext());
                     callbackContext.success();
+                } else if (action.equals("canReceivePush")) {
+                    canReceivePush(callbackContext);
                 }
             }
         });
@@ -253,6 +255,14 @@ public class LocalNotification extends CordovaPlugin {
      */
     private void canScheduleExactAlarms(CallbackContext callbackContext) {
         successBoolean(callbackContext, Manager.canScheduleExactAlarms(getContext()));
+    }
+
+    /**
+     * If the plugin in the folder push is installed, which shows what the server sends with FCM.
+     */
+    private void canReceivePush(CallbackContext callbackContext) {
+        String authority = getContext().getPackageName() + ".localnotifications.push";
+        successBoolean(callbackContext, getContext().getPackageManager().resolveContentProvider(authority, 0) != null);
     }
 
     /**

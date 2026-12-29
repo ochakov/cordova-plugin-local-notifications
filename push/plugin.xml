@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0"
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        id="cordova-plugin-local-notification-push"
+        version="1.4.0">
+    <name>LocalNotificationPush</name>
+    <description>Android: shows FCM data messages as notifications of cordova-plugin-local-notification</description>
+    <license>Apache 2.0</license>
+
+    <!-- A plugin of its own, because it only compiles together with cordova-plugin-firebasex-messaging.
+         Not declared as a dependency: npm has an old version of that plugin, apps install it from Git. -->
+    <platform name="android">
+        <config-file target="AndroidManifest.xml" parent="/manifest/application">
+            <provider
+                android:name="de.appplant.cordova.plugin.localnotification.push.PushNotificationInit"
+                android:authorities="${applicationId}.localnotifications.push"
+                android:exported="false" />
+        </config-file>
+        <source-file
+            src="src/android/PushNotificationInit.java"
+            target-dir="src/de/appplant/cordova/plugin/localnotification/push" />
+        <source-file
+            src="src/android/PushNotificationReceiver.java"
+            target-dir="src/de/appplant/cordova/plugin/localnotification/push" />
+    </platform>
+</plugin>

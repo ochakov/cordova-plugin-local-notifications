@@ -11,9 +11,12 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Iterator;
+import java.util.List;
 
 /** One attempt to send a stored request. Uses no Android class besides org.json, so it runs in a unit test. */
 final class HttpActionSender {
@@ -21,6 +24,7 @@ final class HttpActionSender {
     enum Outcome { SENT, RETRY, FAILED }
 
     private static final int TIMEOUT_MS = 15000;
+    private static final List<String> METHODS = Arrays.asList("POST", "PUT", "PATCH");
     private static final String[] FORWARDED_KEYS = {"requestId", "notification", "action", "tappedAt", "text", "body"};
 
     private HttpActionSender() {}
@@ -34,8 +38,10 @@ final class HttpActionSender {
         HttpURLConnection connection = null;
         try {
             byte[] body = buildBody(entry).toString().getBytes(StandardCharsets.UTF_8);
+            String method = entry.getString("method");
+            if (!METHODS.contains(method)) throw new IllegalArgumentException("Invalid method " + method);
             connection = (HttpURLConnection) new URL(entry.getString("url")).openConnection();
-            connection.setRequestMethod(entry.getString("method"));
+            connection.setRequestMethod(method);
             connection.setConnectTimeout(TIMEOUT_MS);
             connection.setReadTimeout(TIMEOUT_MS);
             connection.setUseCaches(false);
@@ -48,7 +54,13 @@ final class HttpActionSender {
             if (headers != null) {
                 for (Iterator<String> names = headers.keys(); names.hasNext(); ) {
                     String name = names.next();
-                    connection.setRequestProperty(name, headers.getString(name));
+                    try {
+                        // trim: a token often ends with a line break, for example from a Base64 encoder
+                        connection.setRequestProperty(name, headers.getString(name).trim());
+                    } catch (IllegalArgumentException e) {
+                        // Without its text: that contains the value, which may be a token
+                        throw new IllegalArgumentException("Invalid header " + name);
+                    }
                 }
             }
             connection.setRequestProperty("Idempotency-Key", entry.getString("requestId"));
@@ -58,13 +70,14 @@ final class HttpActionSender {
             int status = connection.getResponseCode();
             entry.put("status", status);
             return outcomeOf(status);
+        } catch (MalformedURLException | RuntimeException e) {
+            // Not a URL, method or header that works, no attempt ever will. schedule() checks them in
+            // JavaScript, but nobody has checked a request that came as a push.
+            entry.put("error", e.toString());
+            return Outcome.FAILED;
         } catch (IOException e) {
             entry.put("error", e.toString());
             return Outcome.RETRY;
-        } catch (RuntimeException e) {
-            // Not a URL or header that this platform accepts, no attempt will ever work
-            entry.put("error", e.toString());
-            return Outcome.FAILED;
         } finally {
             if (connection != null) connection.disconnect();
         }

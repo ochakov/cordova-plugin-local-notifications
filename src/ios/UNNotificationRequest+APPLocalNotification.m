@@ -22,6 +22,7 @@
 #import "APPNotificationOptions.h"
 #import "UNNotificationRequest+APPLocalNotification.h"
 #import "APPNotificationContent.h"
+#import "APPNotificationHttp.h"
 #import <objc/runtime.h>
 
 @import UserNotifications;
@@ -56,7 +57,7 @@ static char optionsKey;
 
     if (!options) {
         options = [[APPNotificationOptions alloc]
-                   initWithDict:[self.content userInfo]];
+                   initWithDict:[APPNotificationHttp optionsOf:self] ?: [self.content userInfo]];
 
         [self setOptions:options];
     }

@@ -1,5 +1,17 @@
 # Release Notes
 
+## 1.4.0
+
+**Features:**
+
+- feat: the server can send a notification as a push message, with the same options as `schedule()`, the same buttons, events and requests: key `local_notification`, `canReceivePush()`, and for Android the additional plugin in the folder `push`
+
+**Fixes:**
+
+- fix: give up at once if the `http` option of a notification has an invalid url, method or header, instead of trying again until it expires
+- fix: remove space and line breaks at the end of a header value: a token from a Base64 encoder often has one, and then the request failed on Android and went without this header on iOS
+- fix(ios): do not crash if a value of the `http` option has the wrong type
+
 ## 1.3.0
 
 **Features:**

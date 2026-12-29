@@ -49,7 +49,7 @@ exports._commonOptions = {
     trigger: null,
     meta: {
         plugin:  'cordova-plugin-local-notification',
-        version: '1.3.0' // Current plugin version
+        version: '1.4.0' // Current plugin version
     }
 }
 
@@ -925,6 +925,20 @@ exports.clearHttpResults = function (callback, errorCallback) {
     }
     const scope = typeof errorCallback === 'function' ? undefined : errorCallback;
     exports._exec('clearHttpResults', null, callback, scope, errorCallback);
+};
+
+/**
+ * Whether this app handles notifications that the server sends as a push with the key local_notification.
+ * On Android that takes the additional plugin in the folder push.
+ * @param {Function} callback Receives a boolean.
+ * @param {Function|Object} errorCallback Receives native errors; omitted handlers log to the console.
+ */
+exports.canReceivePush = function (callback, errorCallback) {
+    if (callback == null && errorCallback == null) {
+        return exports._promise('canReceivePush', arguments, 0);
+    }
+    const scope = typeof errorCallback === 'function' ? undefined : errorCallback;
+    exports._exec('canReceivePush', null, callback, scope, errorCallback);
 };
 
 /**

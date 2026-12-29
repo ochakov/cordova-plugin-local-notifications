@@ -97,6 +97,12 @@
     }];
 }
 
+/** iOS itself shows a push, and this version takes care of its buttons. Android needs the plugin in the folder push. */
+- (void) canReceivePush:(CDVInvokedUrlCommand*)command
+{
+    [self execCallback:command arg:YES];
+}
+
 /**
  * Monitor changes of the app state and update the _isActive flag.
  */
@@ -444,7 +450,8 @@
         index++;
         if (updating) {
             UNNotificationRequest* existing = [_center getNotificationWithId:supplied[@"id"]];
-            if (!existing) continue;
+            // The server changes its own notifications, by sending them again with the same id
+            if (!existing || [existing.trigger isKindOfClass:UNPushNotificationTrigger.class]) continue;
             options = [existing.content.userInfo mutableCopy];
             [options addEntriesFromDictionary:supplied];
             if (supplied[@"trigger"]) {
@@ -498,18 +505,13 @@
 #pragma mark UNUserNotificationCenterDelegate
 
 /**
- * Handle only this plugin's local requests. Other plugins may own remote or
- * local notifications and must retain control of their presentation and events.
- * Accept the original plugin name for notifications scheduled before the fork.
+ * Handle only this plugin's requests: those of schedule(), also under the original plugin name,
+ * and pushes that the server sent for this plugin. Other plugins may own remote or local
+ * notifications and must retain control of their presentation and events.
  */
 - (BOOL) isPluginNotification:(UNNotificationRequest*)request
 {
-    if ([request.trigger isKindOfClass:UNPushNotificationTrigger.class]) return NO;
-    id meta = request.content.userInfo[@"meta"];
-    if (![meta isKindOfClass:NSDictionary.class]) return NO;
-    id plugin = meta[@"plugin"];
-    return [plugin isEqual:@"cordova-plugin-local-notifications-continued"] ||
-           [plugin isEqual:@"cordova-plugin-local-notification"];
+    return [APPNotificationHttp isPluginNotification:request];
 }
 
 /**

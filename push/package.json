@@ -1,0 +1,17 @@
+{
+  "name": "cordova-plugin-local-notification-push",
+  "version": "1.4.0",
+  "description": "Android: shows FCM data messages as notifications of cordova-plugin-local-notification, with buttons that answer the server",
+  "cordova": {
+    "id": "cordova-plugin-local-notification-push",
+    "platforms": [
+      "android"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ochakov/cordova-plugin-local-notifications.git",
+    "directory": "push"
+  },
+  "license": "Apache 2.0"
+}

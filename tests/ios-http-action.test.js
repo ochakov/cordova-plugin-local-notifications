@@ -22,8 +22,11 @@ before(() => {
 });
 after(() => tmp && fs.rmSync(tmp, { recursive: true, force: true }));
 
-/** Run one scenario against a server that answers with the given statuses, the last one repeats. */
-async function run(scenario, statuses, directory = fs.mkdtempSync(path.join(tmp, 'store-'))) {
+/**
+ * Run one scenario against a server that answers with the given statuses, the last one repeats.
+ * pushed gets the url of the server and returns the custom keys of a push.
+ */
+async function run(scenario, statuses, directory = fs.mkdtempSync(path.join(tmp, 'store-')), pushed = () => undefined) {
     const requests = [];
     const server = http.createServer((request, response) => {
         let body = '';
@@ -40,7 +43,7 @@ async function run(scenario, statuses, directory = fs.mkdtempSync(path.join(tmp,
     // Nothing listens on the port of a closed server
     if (!statuses.length) await new Promise(resolve => server.close(resolve));
 
-    const output = await new Promise((resolve, reject) => execFile(binary, [url, directory, scenario], { timeout: 30000 },
+    const output = await new Promise((resolve, reject) => execFile(binary, [url, directory, scenario, JSON.stringify(pushed(url)) || ''], { timeout: 30000 },
         (error, stdout, stderr) => error ? reject(new Error(`${error.message}\n${stderr}`)) : resolve(JSON.parse(stdout))));
     if (statuses.length) { server.closeAllConnections(); server.close(); }
     const store = path.join(directory, 'requests.json');
@@ -131,4 +134,48 @@ test('iOS http action: expired requests, other buttons, a plain click and foreig
     }
     const foreign = await run('foreign', [200]);
     assert.deepEqual([foreign.requests.length, foreign.completions, foreign.forwarded, foreign.early], [0, 1, 1, 0]);
+});
+
+const push = (pushed, statuses = [200]) => run('push', statuses, undefined, pushed);
+const question = (url, http) => ({ id: 101, actions: 'ARE_YOU_OK', http: { url, headers: { Authorization: 'Bearer secret', 'X-N': 5 }, body: { visit: 7 }, ...http } });
+
+test('iOS http action: a push of the server answers like a scheduled notification', options, async () => {
+    // FCM only transports strings, Apple also takes the object. A token often ends with a line break, for example from a Base64 encoder
+    const http = { headers: { Authorization: 'Bearer secret\n', 'X-N': 5 } };
+    await Promise.all([JSON.stringify, value => value].map(async pack => {
+        const { completions, forwarded, early, results, requests, stored } = await push(url => ({ local_notification: pack(question(url, http)) }), [503, 200]);
+        assert.deepEqual([completions, forwarded, early, requests.length], [1, 0, 1, 2]);
+        const [{ method, headers, body }] = requests;
+        assert.deepEqual([method, headers.authorization, headers['x-n'], headers['idempotency-key']], ['POST', 'Bearer secret', '5', body.requestId]);
+        assert.deepEqual([body.notification, body.action, body.body, body.platform], [101, 'ACT_OK', { visit: 7 }, 'iOS']);
+        assert.deepEqual([results[0].state, results[0].notification, results[0].attempts], ['sent', 101, 2]);
+        assert.doesNotMatch(JSON.stringify(results) + stored, /secret|127\.0\.0\.1|visit/);
+    }));
+});
+
+test('iOS http action: null in a push counts as missing', options, async () => {
+    const nothing = { method: null, headers: null, body: null, actions: null, expiresAt: null };
+    const { requests, results } = await push(url => ({ local_notification: JSON.stringify({ ...question(url, nothing), silent: null }) }));
+    assert.deepEqual([requests.length, requests[0].method, 'body' in requests[0].body, results[0].state], [1, 'POST', false, 'sent']);
+});
+
+test('iOS http action: a push that is not meant for this plugin goes on to the push plugin', options, async () => {
+    const others = [{}, { http: '{}' }, { meta: { plugin: 'cordova-plugin-local-notification' }, id: 101 }, { local_notification: 'broken {' },
+        { local_notification: '[]' }, { local_notification: null }, { local_notification: 5 }, { local_notification: '{"title":"no id"}' }, { local_notification: { id: '101' } }];
+    await Promise.all(others.map(async other => {
+        const { completions, forwarded, early, results, requests } = await push(() => other);
+        assert.deepEqual([completions, forwarded, early, results.length, requests.length], [1, 1, 0, 0, 0], JSON.stringify(other));
+    }));
+});
+
+test('iOS http action: a push without a usable request sends nothing and does not try again', options, async () => {
+    const { completions, forwarded, results } = await push(() => ({ local_notification: { id: 101 } }));
+    assert.deepEqual([completions, forwarded, results.length], [1, 0, 0]);
+    const requests = [[{ url: null }, 'invalid url'], [{ url: 5 }, 'invalid url'], [{ url: '/relative' }, 'invalid url'], [{ url: 'ftp://127.0.0.1/' }, 'invalid url'],
+        [{ method: 'GET' }, 'invalid method'], [{ method: 5 }, 'invalid method'], [{ headers: { Authorization: 'Bearer secret\nX' } }, 'invalid header Authorization']];
+    await Promise.all(requests.map(async ([http, error]) => {
+        const invalid = await push(url => ({ local_notification: question(url, http) }));
+        assert.deepEqual([invalid.completions, invalid.requests.length, invalid.results[0].state, invalid.results[0].error], [1, 0, 'failed', error], JSON.stringify(http));
+        assert.doesNotMatch(invalid.stored, /secret/);
+    }));
 });

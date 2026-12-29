@@ -81,8 +81,8 @@ public final class HttpAction {
                 .put("expiresAt", http.optLong("expiresAt", now + DEFAULT_LIFETIME_MS))
                 .put("state", "pending")
                 .put("attempts", 0)
-                .put("url", http.getString("url"))
-                .put("method", http.optString("method", "POST"))
+                .put("url", http.optString("url"))
+                .put("method", http.isNull("method") ? "POST" : http.optString("method"))
                 .put("headers", http.optJSONObject("headers"))
                 .put("body", http.opt("body"))
                 .put("text", text);

@@ -690,6 +690,51 @@ Properties of a result:
 | error        | Description of the last error, `expired` if `expiresAt` was reached. |
 | tappedAt, expiresAt, finishedAt | Times in milliseconds. |
 
+### Notifications From the Server
+
+The server can send a notification as a push message. It takes the same options as [`schedule()`](#schedule), only without a trigger, and behaves like a notification of this plugin: the same buttons, [requests](#send-a-request-from-an-action-button) and [events](#events), also if the operating system has ended the app. [`cancel()`](#cancel), [`clear()`](#clear) and [`getHttpResults()`](#gethttpresults) work as well.
+
+The options are a JSON object under the key `local_notification`, as text, because FCM only transports strings. This is a message for the FCM HTTP v1 API:
+
+```json
+{
+    "message": {
+        "token": "<FCM registration token>",
+        "android": {
+            "priority": "high",
+            "ttl": "600s",
+            "data": { "local_notification": "{\"id\":101,\"title\":\"Are you OK?\",\"actions\":\"ARE_YOU_OK\",\"http\":{\"url\":\"https://example.com/api/answer\"}}" }
+        },
+        "apns": {
+            "headers": { "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": "101" },
+            "payload": {
+                "aps": { "alert": { "title": "Are you OK?" }, "sound": "default", "category": "ARE_YOU_OK" },
+                "local_notification": "{\"id\":101,\"actions\":\"ARE_YOU_OK\",\"http\":{\"url\":\"https://example.com/api/answer\"}}"
+            }
+        }
+    }
+}
+```
+
+**Android** shows the notification from the options. That needs the additional plugin in the folder `push` of this plugin, together with `cordova-plugin-firebasex-messaging`. Install it from the folder of the app, after this plugin:
+
+```sh
+cordova plugin add ./plugins/cordova-plugin-local-notification/push
+```
+
+- Leave out `notification`, both at the top level and in `android`: with it, FCM shows its own notification without buttons as long as the app is not open.
+- Use the property names of the current version. Conversions of older names and of constants are part of the JavaScript API, so `androidChannelImportance` has to be a number (`4` is high).
+
+**iOS** shows what is in `aps`, so title, text, sound and the action group (`category`) are repeated there. This works without an additional plugin. The options are used for the buttons and events, and [`iOSForeground`](#property-iosforeground) applies as usual.
+
+On both platforms:
+
+- The action group must have been registered once in this installation with [`addActions()`](#addactions), and the user must have allowed notifications, see [`requestPermission()`](#requestpermission).
+- `id` is required and has to be a number. A message without a valid `local_notification` goes to `cordova-plugin-firebasex-messaging` as usual.
+- To change a notification, send it again with the same `id` (and on iOS the same `apns-collapse-id`). On iOS [`update()`](#update) leaves notifications from the server as they are.
+- Only send this to apps for which [`canReceivePush()`](#canreceivepush) returned `true`. An older app shows nothing on Android and does not send the answer on iOS.
+- The message passes the servers of Google and Apple. Use a token that is valid only for this one answer.
+
 ## Triggers
 
 Notifications may trigger immediately or depend on calendar or location.
@@ -1382,6 +1427,7 @@ In the table, **pending** means scheduled for future delivery; **delivered** mea
 | [addActions](#addactions) | x | x | Register a reusable action group. See [Actions](#actions). |
 | [cancel](#cancel) | x | x | Remove notifications and cancel their pending delivery. Accepts an ID or array of IDs. |
 | [cancelAll](#cancelall) | x | x | Remove all notifications and cancel all pending delivery. |
+| [canReceivePush](#canreceivepush) | x | x | Check whether the app handles notifications that the server sends as a push. |
 | [canScheduleExactAlarms](#canscheduleexactalarms) | x | — | Check whether exact alarms are permitted. |
 | [clear](#clear) | x | x | Dismiss delivered notifications without canceling pending delivery. Accepts an ID or array of IDs. |
 | [clearAll](#clearall) | x | x | Dismiss all delivered notifications without canceling pending delivery. |
@@ -1896,6 +1942,16 @@ Forget all requests with the state `sent` or `failed`. Pending requests stay and
 
 ```js
 await LocalNotifications.clearHttpResults();
+```
+
+### canReceivePush
+
+`canReceivePush(callback, errorCallback)`.
+
+Whether this app handles [notifications from the server](#notifications-from-the-server). Always `true` on iOS. On Android only if the additional plugin in the folder `push` is installed. It says nothing about the permission of the user, see [`hasPermission()`](#haspermission).
+
+```js
+const canReceivePush = await LocalNotifications.canReceivePush();
 ```
 
 ### getKey
