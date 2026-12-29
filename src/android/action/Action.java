@@ -2,6 +2,7 @@
  * Apache 2.0 License
  *
  * Copyright (c) Sebastian Katzer 2017
+ * Copyright (c) Manuel Beck 2024
  *
  * This file contains Original Code and/or Modifications of Original Code
  * as defined in and that are subject to the Apache License
@@ -33,7 +34,7 @@ import org.json.JSONObject;
 import org.json.JSONException;
 
 import de.appplant.cordova.plugin.localnotification.LocalNotification;
-import de.appplant.cordova.plugin.localnotification.Notification;
+import de.appplant.cordova.plugin.localnotification.LocalNotificationRequest;
 import de.appplant.cordova.plugin.localnotification.util.AssetUtil;
 
 /**
@@ -148,7 +149,7 @@ public class Action {
         return choices;
     }
 
-    public void handleClick(Intent intent, Notification notification) {
+    public void handleClick(Intent intent, LocalNotificationRequest notification) {
         Log.d(TAG, "Handle action click, options=" + actionOptionsJSON);
 
         // Fire action click event to JS

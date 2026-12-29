@@ -1,6 +1,12 @@
 {
   "name": "cordova-plugin-local-notification",
-  "version": "1.2.4",
+  "version": "1.2.7",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "version": "node scripts/sync-version.js",
+    "check:version": "node scripts/sync-version.js --check",
+    "prepack": "npm run check:version"
+  },
   "description": "Schedules and queries for local notifications",
   "cordova": {
     "id": "cordova-plugin-local-notification",
@@ -39,15 +45,17 @@
     }
   },
   "author": "Sebastián Katzer",
-  "contributors": [{
-    "name": "Manuel Beck",
-    "email": "email@manuelbeck.software",
-    "url": "https://manuelbeck.software"
-  }],
+  "contributors": [
+    {
+      "name": "Manuel Beck",
+      "email": "email@manuelbeck.software",
+      "url": "https://manuelbeck.software"
+    }
+  ],
   "funding": "https://github.com/sponsors/GitToTheHub",
   "license": "Apache 2.0",
   "bugs": {
-    "url": "https://github.com/katzer/cordova-plugin-local-notifications/issues"
+    "url": "https://github.com/ochakov/cordova-plugin-local-notifications/issues"
   },
-  "homepage": "https://github.com/katzer/cordova-plugin-local-notifications#readme"
+  "homepage": "https://github.com/ochakov/cordova-plugin-local-notifications#readme"
 }

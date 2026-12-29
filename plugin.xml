@@ -25,25 +25,26 @@
 <plugin xmlns="http://apache.org/cordova/ns/plugins/1.0"
         xmlns:android="http://schemas.android.com/apk/res/android"
         id="cordova-plugin-local-notification"
-        version="1.2.4">
+        version="1.2.7">
 
     <name>LocalNotification</name>
 
     <description>Schedules and queries for local notifications</description>
 
-    <repo>https://github.com/katzer/cordova-plugin-local-notifications.git</repo>
+    <repo>https://github.com/ochakov/cordova-plugin-local-notifications.git</repo>
 
     <keywords>notification, local notification, user notification</keywords>
 
     <license>Apache 2.0</license>
 
-    <author>Sebastián Katzer and Manuel Beck</author>
+    <author>Sebastián Katzer, Manuel Beck</author>
 
     <dependency id="cordova-plugin-device" version=">=3.0.0" />
 
     <!-- js -->
     <js-module src="www/local-notification.js" name="LocalNotification">
         <clobbers target="cordova.plugins.notification.local" />
+        <clobbers target="LocalNotifications" />
     </js-module>
 
     <!-- ios -->
@@ -251,7 +252,11 @@
             target-dir="src/de/appplant/cordova/plugin/localnotification" />
 
         <source-file
-            src="src/android/Notification.java"
+            src="src/android/LocalNotificationChannels.java"
+            target-dir="src/de/appplant/cordova/plugin/localnotification" />
+
+        <source-file
+            src="src/android/LocalNotificationRequest.java"
             target-dir="src/de/appplant/cordova/plugin/localnotification" />
 
         <source-file

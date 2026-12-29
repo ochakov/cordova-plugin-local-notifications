@@ -2,7 +2,7 @@
  * Apache 2.0 License
  *
  * Copyright (c) Sebastian Katzer 2017
- * Copyright (c) Manuel Beck 2024,2025
+ * Copyright (c) Manuel Beck 2024
  *
  * This file contains Original Code and/or Modifications of Original Code
  * as defined in and that are subject to the Apache License
@@ -58,6 +58,9 @@ public final class Options {
 
     private static final String TAG = "Options";
 
+    // Synchronized from package.json by scripts/sync-version.js.
+    private static final String PLUGIN_VERSION = "1.2.7";
+
     public static final String LARGE_ICON_TYPE_SQUARE = "square";
     public static final String LARGE_ICON_TYPE_CIRCLE = "circle";
 
@@ -93,8 +96,8 @@ public final class Options {
             if (isVersionOlder(metaVersion, "1.1.8")) convertPropertiesForVersion118(options);
 
             // Update meta.version to current plugin version
-            if (!metaVersion.equals("1.2.4")) {
-                meta.put("version", "1.2.4");
+            if (!metaVersion.equals(PLUGIN_VERSION)) {
+                meta.put("version", PLUGIN_VERSION);
                 options.put("meta", meta);
             }
         } catch (JSONException exception) {
@@ -448,6 +451,11 @@ public final class Options {
      */
     long getAndroidTimeoutAfter() {
         return options.optLong("androidTimeoutAfter", 0);
+    }
+
+    /** Channel group ID, or null for an ungrouped channel. Since Android 8. */
+    public String getAndroidChannelGroupId() {
+        return options.optString("androidChannelGroupId", null);
     }
 
     /**
@@ -842,7 +850,7 @@ public final class Options {
             JSONObject messageJSON = messagesJSONArray.optJSONObject(i);
 
             // Use person icon if available
-            Bitmap personBitmap = assetUtil.getBitmap(messageJSON.optString("personIcon", null));
+            Bitmap personBitmap = assetUtil.getIconBitmap(messageJSON.optString("personIcon", null));
             IconCompat personIcon = personBitmap != null ? IconCompat.createWithBitmap(AssetUtil.getCircleBitmap(personBitmap)) : null;
 
             messages[i] = new MessagingStyle.Message(

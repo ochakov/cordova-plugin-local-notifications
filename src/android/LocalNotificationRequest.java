@@ -65,12 +65,12 @@ import de.appplant.cordova.plugin.localnotification.trigger.TriggerHandlerEvery;
 import de.appplant.cordova.plugin.localnotification.util.AssetUtil;
 
 /**
- * Wrapper class around OS notification class. Handles basic operations
- * like show, delete, cancel for a single local notification instance.
+ * A local notification request with its options, trigger, and stored lifecycle state.
+ * Schedules and presents the request using the Android notification APIs.
  */
-public class Notification {
+public class LocalNotificationRequest {
 
-    private static final String TAG = "Notification";
+    private static final String TAG = "LocalNotificationRequest";
 
     // Used to differ notifications by their life cycle state
     public enum Type {
@@ -97,7 +97,7 @@ public class Notification {
      * @param options Parsed notification options.
      * @param builder Pre-configured notification builder.
      */
-    public Notification(Context context, JSONObject options) {
+    public LocalNotificationRequest(Context context, JSONObject options) {
         this.context = context;
         this.options = new Options(context, options);
         OptionsTrigger optionsTrigger = this.options.getOptionsTrigger();
@@ -171,9 +171,14 @@ public class Notification {
      * when the notification is scheduled for the first time, so the first occurrence
      * can be calculated.
      * @return true if the notification was scheduled, false otherwise, which can happen,
-     * if the notification was triggered directly, an error occured or there is no next trigger date.
+     * if the notification was triggered directly or there is no next trigger date.
+     * @throws IllegalArgumentException if channel/group settings or alarm parameters are invalid;
+     *         also when the referenced channel group does not exist.
+     * @throws IllegalStateException if Android's channel count limit is reached or scheduling
+     *         exceeds the alarm limit (commonly 500 alarms per app; the device may use a different limit).
+     * @throws SecurityException if Android denies alarm scheduling or access to a sound URI.
      */
-    public boolean scheduleNext() {
+    public boolean scheduleNext() throws IllegalArgumentException, IllegalStateException, SecurityException {
         Date triggerDate = triggerhandler.getNextTriggerDate();
 
         // No next trigger date available, all triggers are done
@@ -197,9 +202,21 @@ public class Notification {
      * Schedules the notification with the current state of the dateTrigger.
      * If the triggerDate is in the past, the notification will be triggered directly.
      * @return true if the notification was scheduled, false otherwise, which can happen,
-     * if the notification was triggered directly or an error occured.
+     * if the notification was triggered directly or there is no trigger date.
+     *
+     * Channel creation and AlarmManager failures propagate to the caller, which logs and
+     * handles them. A blocked channel or denied notification permission is a normal
+     * system setting, not a scheduling exception. Work completed before an exception
+     * (such as storing notification data) is not rolled back.
+     *
+     * @throws IllegalArgumentException if channel settings are invalid, the referenced
+     *         channel group does not exist, or an alarm parameter such as its type is invalid.
+     * @throws IllegalStateException if Android's channel count limit is reached or scheduling
+     *         exceeds the alarm limit (commonly 500 alarms per app; the device may use a different limit).
+     * @throws SecurityException if Android denies alarm scheduling (for example, exact-alarm
+     *         permission was revoked) or access to the configured sound URI.
      */
-    public boolean schedule() {
+    public boolean schedule() throws IllegalArgumentException, IllegalStateException, SecurityException {
         Date triggerDate = triggerhandler.getTriggerDate();
 
         if (triggerDate == null) {
@@ -207,15 +224,17 @@ public class Notification {
             return false;
         }
 
-        // Create channel if not exists
-        Manager.createChannel(context, options);
+        // Create the channel if it does not exist.
+        new LocalNotificationChannels(context).create(options);
 
         // Store notification data for restoration
         // Needed for ClickActivity and ClearReceiver
         storeInSharedPreferences();
 
-        // Date is in the past, show directly
         if (!triggerDate.after(new Date())) {
+            // Direct delivery bypasses AlarmManager's PendingIntent replacement.
+            // Cancel any alarm for this ID so it cannot post the replacement a second time.
+            cancelScheduledAlarm();
             show(false);
             scheduleNext();
             return false;
@@ -242,37 +261,32 @@ public class Notification {
         // that previous alarm will first be canceled.
         PendingIntent alarmFiresPendingIntent = PendingIntent.getBroadcast(context, 0, alarmFiresIntent, PendingIntent.FLAG_IMMUTABLE);
 
-        // A maximum of 500 alarms can be scheduled, catch exception
-        try {
-            // Execute alarm even when the system is in low-power idle (a.k.a. doze) modes.
-            if (options.isAndroidAllowWhileIdle()) {
-                if (canScheduleExactAlarms) {
-                    getAlarmManager().setExactAndAllowWhileIdle(
-                        options.getAndroidAlarmType(), triggerDate.getTime(), alarmFiresPendingIntent);
-                } else {
-                    getAlarmManager().setAndAllowWhileIdle(
-                        options.getAndroidAlarmType(), triggerDate.getTime(), alarmFiresPendingIntent);
-                }
-
-                // Execute alarm by RTC or RTC_WAKEUP
+        // A maximum of 500 alarms per app is commonly enforced by Android; the device
+        // may use a different limit. Exceeding it throws IllegalStateException.
+        // AlarmManager can also reject invalid parameters or denied permissions.
+        // Let the caller log and handle these failures.
+        // Execute alarm even when the system is in low-power idle (a.k.a. doze) modes.
+        if (options.isAndroidAllowWhileIdle()) {
+            if (canScheduleExactAlarms) {
+                getAlarmManager().setExactAndAllowWhileIdle(
+                    options.getAndroidAlarmType(), triggerDate.getTime(), alarmFiresPendingIntent);
             } else {
-                if (canScheduleExactAlarms) {
-                    getAlarmManager().setExact(
-                        options.getAndroidAlarmType(), triggerDate.getTime(), alarmFiresPendingIntent);
-                } else {
-                    getAlarmManager().set(
-                        options.getAndroidAlarmType(), triggerDate.getTime(), alarmFiresPendingIntent);
-                }
+                getAlarmManager().setAndAllowWhileIdle(
+                    options.getAndroidAlarmType(), triggerDate.getTime(), alarmFiresPendingIntent);
             }
 
-            return true;
-
-            // Maximum 500 alarms can be scheduled.
-            // If more are scheduled, an exception will be thrown.
-        } catch (Exception exception) {
-            Log.d(TAG, "Exception occurred during scheduling notification", exception);
-            return false;
+            // Execute alarm by RTC or RTC_WAKEUP
+        } else {
+            if (canScheduleExactAlarms) {
+                getAlarmManager().setExact(
+                    options.getAndroidAlarmType(), triggerDate.getTime(), alarmFiresPendingIntent);
+            } else {
+                getAlarmManager().set(
+                    options.getAndroidAlarmType(), triggerDate.getTime(), alarmFiresPendingIntent);
+            }
         }
+
+        return true;
     }
 
     /**
@@ -459,7 +473,7 @@ public class Notification {
      * Gets a stored notification from the {@link SharedPreferences} by id.
      * If the notification does not exists, null will be returned.
      */
-    public static Notification getFromSharedPreferences(Context context, int notificationId) {
+    public static LocalNotificationRequest getFromSharedPreferences(Context context, int notificationId) {
         String optionsJSONString = Manager.getSharedPreferences(context).getString(
             getSharedPreferencesKeyOptions(notificationId), null);
 
@@ -476,7 +490,7 @@ public class Notification {
         
         try {
             // Parse options string to JSONObject
-            Notification notification = new Notification(context, new JSONObject(optionsJSONString));
+            LocalNotificationRequest notification = new LocalNotificationRequest(context, new JSONObject(optionsJSONString));
 
             // Restore state of dateTrigger
             // Get occurrence
@@ -587,7 +601,7 @@ public class Notification {
         if (options.isSilent()) return null;
 
         Bundle extras = new Bundle();
-        extras.putInt(Notification.EXTRA_ID, options.getId());
+        extras.putInt(LocalNotificationRequest.EXTRA_ID, options.getId());
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, options.getAndroidChannelId())
             .setExtras(extras)
@@ -648,7 +662,7 @@ public class Notification {
         // when using the setSmallIcon(int icon) method.
         builder.setSmallIcon(options.getSmallIcon());
 
-        Bitmap largeIcon = new AssetUtil(context).getBitmap(options.getAndroidLargeIcon());
+        Bitmap largeIcon = new AssetUtil(context).getIconBitmap(options.getAndroidLargeIcon());
         
         if (largeIcon != null) {
             if (options.getAndroidLargeIconType().equals(Options.LARGE_ICON_TYPE_CIRCLE)) {
@@ -779,7 +793,7 @@ public class Notification {
     private void setDeleteIntent(NotificationCompat.Builder builder) {
         Intent intent = new Intent(context, ClearReceiver.class)
             .setAction(options.getId().toString())
-            .putExtra(Notification.EXTRA_ID, options.getId());
+            .putExtra(LocalNotificationRequest.EXTRA_ID, options.getId());
 
         builder.setDeleteIntent(PendingIntent.getBroadcast(
             context, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
@@ -792,7 +806,7 @@ public class Notification {
     private void setContentIntent(NotificationCompat.Builder builder) {
         // Route content tap to a transparent activity to avoid trampoline and still run plugin logic
         Intent clickIntent = new Intent(context, ClickActivity.class)
-            .putExtra(Notification.EXTRA_ID, options.getId())
+            .putExtra(LocalNotificationRequest.EXTRA_ID, options.getId())
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
 
         PendingIntent contentPendingIntent = PendingIntent.getActivity(
@@ -822,7 +836,7 @@ public class Notification {
     private void addAction(NotificationCompat.Builder builder, Action action) {
         // Route content tap to a transparent activity to avoid trampoline and still run plugin logic
         Intent actionClickIntent = new Intent(context, ClickActivity.class)
-            .putExtra(Notification.EXTRA_ID, options.getId())
+            .putExtra(LocalNotificationRequest.EXTRA_ID, options.getId())
             .putExtra(Action.EXTRA_ID, action.getId())
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
 

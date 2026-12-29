@@ -117,38 +117,15 @@
 - (void) schedule:(CDVInvokedUrlCommand*)command
 {
     [self.commandDelegate runInBackground:^{
-        for (NSDictionary* options in command.arguments) {
-            [self scheduleNotification:[[APPNotificationContent alloc] initWithOptions:options]];
-        }
-
-        [self hasPermission:command];
+        [self processNotifications:command.arguments atIndex:0 updating:NO command:command];
     }];
 }
 
-/**
- * Update notifications.
- */
+/** Update existing notifications, waiting for each native result. */
 - (void) update:(CDVInvokedUrlCommand*)command
 {
-    NSArray* notifications = command.arguments;
-
     [self.commandDelegate runInBackground:^{
-        for (NSDictionary* options in notifications) {
-            NSNumber* id = [options objectForKey:@"id"];
-            UNNotificationRequest* notification;
-
-            notification = [self->_center getNotificationWithId:id];
-
-            if (!notification)
-                continue;
-
-            [self updateNotification:[notification copy]
-                         withOptions:options];
-
-            [self fireEvent:@"update" notification:notification];
-        }
-
-        [self hasPermission:command];
+        [self processNotifications:command.arguments atIndex:0 updating:YES command:command];
     }];
 }
 
@@ -339,7 +316,11 @@
 {
     [_center requestAuthorizationWithOptions:(UNAuthorizationOptionBadge | UNAuthorizationOptionSound | UNAuthorizationOptionAlert)
                            completionHandler:^(BOOL granted, NSError* e) {
-                               [self hasPermission:command];
+                               if (e) {
+                                   [self reportError:e command:command context:@"requestPermission"];
+                               } else {
+                                   [self hasPermission:command];
+                               }
                            }
     ];
 }
@@ -416,54 +397,107 @@
 /**
  * Schedule the local notification.
  */
-- (void) scheduleNotification:(APPNotificationContent*)appNotificationContent
+- (void) processNotifications:(NSArray*)notifications
+                     atIndex:(NSUInteger)index
+                    updating:(BOOL)updating
+                     command:(CDVInvokedUrlCommand*)command
 {
-    __weak APPLocalNotification* weakSelf = self;
-    UNNotificationRequest* request = appNotificationContent.request;
+    // Skip unknown update IDs, matching the existing API behavior.
+    NSMutableDictionary* options = nil;
+    while (index < notifications.count) {
+        NSDictionary* supplied = notifications[index];
+        index++;
+        if (updating) {
+            UNNotificationRequest* existing = [_center getNotificationWithId:supplied[@"id"]];
+            if (!existing) continue;
+            options = [existing.content.userInfo mutableCopy];
+            [options addEntriesFromDictionary:supplied];
+            if (supplied[@"trigger"]) {
+                // A replacement trigger defines its own deadline, even if the old one was relative.
+                [options removeObjectForKey:@"relativeTriggerDate"];
+            } else if (!options[@"relativeTriggerDate"] && options[@"trigger"][@"in"] &&
+                       [existing.trigger isKindOfClass:UNTimeIntervalNotificationTrigger.class] && !existing.trigger.repeats) {
+                // Older builds stored the interval alone. Ask the existing native
+                // trigger for its next date before replacing the request.
+                options[@"relativeTriggerDate"] = [(UNTimeIntervalNotificationTrigger*)existing.trigger nextTriggerDate];
+            }
+            options[@"updatedAt"] = [NSDate date];
+        } else {
+            options = [supplied mutableCopy];
+            [options removeObjectForKey:@"relativeTriggerDate"];
+        }
+        break;
+    }
+    if (!options) {
+        [self hasPermission:command];
+        return;
+    }
+
+    APPNotificationContent* content = [[APPNotificationContent alloc] initWithOptions:options];
+    UNNotificationRequest* request = content.request;
     NSString* event = [request wasUpdated] ? @"update" : @"add";
-    
-    NSLog(@"Schedule notification, event=%@, trigger=%@, options=%@", event, request.trigger, appNotificationContent.options);
-    
-    [_center addNotificationRequest:request
-              withCompletionHandler:^(NSError* e) {
-                __strong APPLocalNotification* strongSelf = weakSelf;
-                [strongSelf fireEvent:event notification:request];
-              }
-    ];
+    NSLog(@"Schedule notification, event=%@, trigger=%@, options=%@", event, request.trigger, options);
+    [_center addNotificationRequest:request withCompletionHandler:^(NSError* error) {
+        if (error) {
+            NSString* context = [NSString stringWithFormat:@"%@ notificationId=%@",
+                                 updating ? @"update" : @"schedule", request.identifier];
+            [self reportError:error command:command context:context];
+            return;
+        }
+        [self fireEvent:event notification:request];
+        [self processNotifications:notifications atIndex:index updating:updating command:command];
+    }];
 }
 
-/**
- * Update the local notification.
- * @param notification The notification to update.
- * @param newOptions The options to update.
- */
-- (void) updateNotification:(UNNotificationRequest*)notification
-                withOptions:(NSDictionary*)newOptions
+/** Log full native diagnostics and send one error result to JavaScript. */
+- (void) reportError:(NSError*)error command:(CDVInvokedUrlCommand*)command context:(NSString*)context
 {
-    NSMutableDictionary* options = [notification.content.userInfo mutableCopy];
-
-    [options addEntriesFromDictionary:newOptions];
-    [options setObject:[NSDate date] forKey:@"updatedAt"];
-
-    [self scheduleNotification:[[APPNotificationContent alloc] initWithOptions:options]];
+    NSLog(@"LocalNotification: %@ failed, domain=%@, code=%ld, userInfo=%@",
+          context, error.domain, (long)error.code, error.userInfo);
+    CDVPluginResult* result = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                             messageAsString:error.localizedDescription];
+    [self.commandDelegate sendPluginResult:result callbackId:command.callbackId];
 }
 
 #pragma mark -
 #pragma mark UNUserNotificationCenterDelegate
 
 /**
- * The method will be called on the delegate only if the application is in the foreground.
+ * Handle only this plugin's local requests. Other plugins may own remote or
+ * local notifications and must retain control of their presentation and events.
+ * Accept the original plugin name for notifications scheduled before the fork.
+ */
+- (BOOL) isPluginNotification:(UNNotificationRequest*)request
+{
+    if ([request.trigger isKindOfClass:UNPushNotificationTrigger.class]) return NO;
+    id meta = request.content.userInfo[@"meta"];
+    if (![meta isKindOfClass:NSDictionary.class]) return NO;
+    id plugin = meta[@"plugin"];
+    return [plugin isEqual:@"cordova-plugin-local-notifications-continued"] ||
+           [plugin isEqual:@"cordova-plugin-local-notification"];
+}
+
+/**
+ * iOS asks for presentation options while the app is in the foreground.
+ * Forwarding a foreign request gives the previous delegate responsibility for
+ * calling completionHandler. If it has no such method, complete here with no presentation.
  */
 - (void) userNotificationCenter:(UNUserNotificationCenter *)center
         willPresentNotification:(UNNotification *)notification
           withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler
 {
-    [_delegate userNotificationCenter:center
-              willPresentNotification:notification
-                withCompletionHandler:completionHandler];
+    if (![self isPluginNotification:notification.request]) {
+        id<UNUserNotificationCenterDelegate> delegate = self.delegate;
+        if ([delegate respondsToSelector:_cmd]) {
+            [delegate userNotificationCenter:center
+                    willPresentNotification:notification
+                      withCompletionHandler:completionHandler];
+        } else {
+            completionHandler(UNNotificationPresentationOptionNone);
+        }
+        return;
+    }
 
-    if ([notification.request.trigger isKindOfClass:UNPushNotificationTrigger.class]) return;
-    
     APPNotificationOptions* notificationOptions = notification.request.options;
     NSLog(@"Handle notification while app is in foreground: %@", notificationOptions);
     
@@ -506,8 +540,8 @@
 }
 
 /**
- * Called to let your app know which action was selected by the user for a given
- * notification.
+ * Forward foreign responses with their completion handler. For a local response,
+ * record the launch details and dispatch the Cordova events before completing.
  */
 - (void) userNotificationCenter:(UNUserNotificationCenter *)center
  didReceiveNotificationResponse:(UNNotificationResponse *)response
@@ -515,13 +549,17 @@
 {
     UNNotificationRequest* toast = response.notification.request;
 
-    [_delegate userNotificationCenter:center
-       didReceiveNotificationResponse:response
-                withCompletionHandler:handler];
-
-    handler();
-
-    if ([toast.trigger isKindOfClass:UNPushNotificationTrigger.class]) return;
+    if (![self isPluginNotification:toast]) {
+        id<UNUserNotificationCenterDelegate> delegate = self.delegate;
+        if ([delegate respondsToSelector:_cmd]) {
+            [delegate userNotificationCenter:center
+             didReceiveNotificationResponse:response
+                      withCompletionHandler:handler];
+        } else {
+            handler();
+        }
+        return;
+    }
 
     NSString* action = response.actionIdentifier;
     NSString* event = action;
@@ -549,6 +587,7 @@
     }
 
     [self fireEvent:event notification:toast data:data];
+    handler();
 }
 
 #pragma mark -

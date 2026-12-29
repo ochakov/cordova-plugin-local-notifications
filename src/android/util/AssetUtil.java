@@ -241,9 +241,8 @@ public final class AssetUtil {
         String assetFilename = assetPath.substring(assetPath.lastIndexOf('/') + 1);
         File sharedAssetFile = new File(sharedDirectory, assetFilename);
 
-        try (InputStream in = context.getAssets().open(assetPath);
-             FileOutputStream out = new FileOutputStream(sharedAssetFile)) {
-            copyFile(in, out);
+        try {
+            copyFile(context.getAssets().open(assetPath), new FileOutputStream(sharedAssetFile));
         } catch (Exception exception) {
             Log.e(TAG, "File not found: " + assetPath, exception);
             return Uri.EMPTY;
@@ -281,6 +280,26 @@ public final class AssetUtil {
      * @return The bitmap or null if the resource could not be found, or an {@link IOException} occurred.
      */
     public Bitmap getBitmap(String resourcePath) {
+        // Use the display dimensions in pixels to choose a suitable decoding resolution.
+        // Smaller images are not upscaled.
+        // Note: Power-of-two subsampling retains enough resolution in both dimensions
+        // for display and cropping. Images with a different aspect ratio can remain larger
+        // than the target in one dimension.
+        return getBitmap(resourcePath,
+            context.getResources().getDisplayMetrics().widthPixels,
+            context.getResources().getDisplayMetrics().heightPixels);
+    }
+
+    /**
+     * Load an icon using the system notification icon dimensions in pixels.
+     */
+    public Bitmap getIconBitmap(String resourcePath) {
+        return getBitmap(resourcePath,
+            context.getResources().getDimensionPixelSize(android.R.dimen.notification_large_icon_width),
+            context.getResources().getDimensionPixelSize(android.R.dimen.notification_large_icon_height));
+    }
+
+    private Bitmap getBitmap(String resourcePath, int requestedWidth, int requestedHeight) {
         // Check if uri exists
         Uri resourceUri = getUri(resourcePath, AssetUtil.RESOURCE_TYPE_DRAWABLE);
         if (resourceUri == Uri.EMPTY) return null;
@@ -292,7 +311,7 @@ public final class AssetUtil {
             // Get bitmap from file
         } else {
             try {
-                return getBitmapFromUri(resourceUri);
+                return getBitmapFromUri(resourceUri, requestedWidth, requestedHeight);
             } catch (IOException exception){
                 Log.e(TAG, "Could not get bitmap" + resourcePath, exception);
                 return null;
@@ -300,12 +319,86 @@ public final class AssetUtil {
         }
     }
     /**
-     * Convert Uri to Bitmap.
+     * Load an image from a Uri without allocating its full-resolution pixels unnecessarily.
+     * First read its dimensions, then load the pixels with a suitable reduction factor.
+     * @param uri Image location accessible through the content resolver.
+     * @param requestedWidth Target display width in pixels.
+     * @param requestedHeight Target display height in pixels.
+     * @return The decoded bitmap, or null if the stream or image dimensions are unavailable.
+     * @throws IOException If opening, reading or closing an image stream fails.
      */
-    public Bitmap getBitmapFromUri(Uri uri) throws IOException {
-        try (InputStream input = context.getContentResolver().openInputStream(uri)) {
-            return BitmapFactory.decodeStream(input);
+    private Bitmap getBitmapFromUri(Uri uri, int requestedWidth, int requestedHeight) throws IOException {
+        BitmapFactory.Options metadata = getBitmapMetadata(uri);
+        if (metadata == null) return null;
+
+        // Decoding at a reduced resolution requires usable image dimensions.
+        if (metadata.outWidth <= 0 || metadata.outHeight <= 0) return null;
+
+        BitmapFactory.Options decodeOptions = new BitmapFactory.Options();
+        decodeOptions.inSampleSize = calculateInSampleSize(metadata, requestedWidth, requestedHeight);
+
+        // Open a fresh stream because the first pass consumed image data and content streams
+        // do not necessarily support rewinding with reset(). This stream is also closed automatically.
+        try (InputStream stream = context.getContentResolver().openInputStream(uri)) {
+            if (stream == null) return null;
+            return BitmapFactory.decodeStream(stream, null, decodeOptions);
         }
+    }
+
+    /**
+     * Calculate BitmapFactory.Options.inSampleSize using Google's Android sample:
+     * https://developer.android.com/topic/performance/graphics/load-bitmap#java
+     * The sample is adapted to treat target dimensions below 1 as 1.
+     * @param options Metadata containing the original image dimensions.
+     * @param reqWidth Target width in pixels.
+     * @param reqHeight Target height in pixels.
+     * @return A power-of-two reduction factor (1, 2, 4, 8, ...), or 1 to keep the original size.
+     */
+    private static int calculateInSampleSize(BitmapFactory.Options options, int reqWidth, int reqHeight) {
+        // Raw height and width of image.
+        final int height = options.outHeight;
+        final int width = options.outWidth;
+        int inSampleSize = 1;
+
+        // Keep the existing protection against zero or negative target dimensions.
+        reqWidth = Math.max(1, reqWidth);
+        reqHeight = Math.max(1, reqHeight);
+
+        if (height > reqHeight || width > reqWidth) {
+            final int halfHeight = height / 2;
+            final int halfWidth = width / 2;
+
+            // Calculate the largest inSampleSize value that is a power of 2 and keeps both
+            // height and width at least as large as the requested height and width.
+            while ((halfHeight / inSampleSize) >= reqHeight
+                    && (halfWidth / inSampleSize) >= reqWidth) {
+                inSampleSize *= 2;
+            }
+        }
+
+        return inSampleSize;
+    }
+
+    /**
+     * Read image metadata without allocating a bitmap for the pixels.
+     * @return Options containing the available image metadata, or null if no stream is available.
+     * Metadata fields may be unset if the image format is unsupported or the data is invalid.
+     * Callers must check the fields they need before using them.
+     * @throws IOException If opening, reading or closing the stream fails.
+     */
+    private BitmapFactory.Options getBitmapMetadata(Uri uri) throws IOException {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+
+        // Set inJustDecodeBounds to true to avoid allocating memory for the bitmap pixels.
+        options.inJustDecodeBounds = true;
+
+        // try-with-resources closes the stream automatically, including on errors or early returns.
+        try (InputStream stream = context.getContentResolver().openInputStream(uri)) {
+            if (stream == null) return null;
+            BitmapFactory.decodeStream(stream, null, options);
+        }
+
+        return options;
     }
 
     /**
@@ -367,18 +460,22 @@ public final class AssetUtil {
 
     /**
      * Copy content from input stream into output stream.
-     * The streams are not closed here, the caller is responsible for closing them.
      *
      * @param in  The input stream.
      * @param out The output stream.
      */
-    public static void copyFile(InputStream in, FileOutputStream out) throws IOException {
+    public static void copyFile(InputStream in, FileOutputStream out) {
         byte[] buffer = new byte[1024];
         int read;
 
-        while ((read = in.read(buffer)) != -1) {
-            out.write(buffer, 0, read);
+        try {
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            out.flush();
+            out.close();
+        } catch (Exception e) {
+            e.printStackTrace();
         }
-        out.flush();
     }
 }

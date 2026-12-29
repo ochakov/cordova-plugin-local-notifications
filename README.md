@@ -1,183 +1,401 @@
-# Cordova Plugin Local Notifications
+# Cordova Plugin Local Notifications — Continued
 
-[![npm - Latest](https://img.shields.io/npm/v/cordova-plugin-local-notification/latest?label=Latest%20Release%20(npm))](https://npmjs.com/package/cordova-plugin-local-notification)
-[![GitHub](https://img.shields.io/github/package-json/v/katzer/cordova-plugin-local-notifications?label=Development%20(Git))](https://github.com/katzer/cordova-plugin-local-notifications)
+<img src="images/logo.png" height="100" alt="Local Notifications plugin logo">
+
+[![npm - Latest](https://img.shields.io/npm/v/cordova-plugin-local-notifications-continued/latest?label=Latest%20Release%20(npm))](https://npmjs.com/package/cordova-plugin-local-notifications-continued)
+[![GitHub](https://img.shields.io/github/package-json/v/GitToTheHub/cordova-plugin-local-notifications-continued?label=Development%20(Git))](https://github.com/GitToTheHub/cordova-plugin-local-notifications-continued)
 <a href="https://opensource.org/licenses/Apache-2.0">
     <img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License" />
 </a>
 
-> [!WARNING]
-> Since plugin version 1.2.4 (28th August 2026) this plugin will get continued support on the fork [cordova-plugin-local-notifications-continued](https://github.com/GitToTheHub/cordova-plugin-local-notifications-continued). This repository will not be maintained anymore.
+> [!NOTE]
+> Since plugin version 1.2.4 (28th August 2026) this plugin will be continued to be maintained here. The original plugin [cordova-plugin-local-notifications](https://github.com/katzer/cordova-plugin-local-notifications) will not be maintained anymore.
 
-A notification is a message you display to the user outside of your app's normal UI. When you tell the system to issue a notification, it first appears as an icon in the notification area. To see the details of the notification, the user opens the notification drawer. Both the notification area and the notification drawer are system-controlled areas that the user can view at any time.
+Schedule local notifications on Android and iOS from your Cordova app. Local notifications are created on the device; they do not require a push notification server.
 
-<img style="float: right; padding: 20px; padding-right: 40px;" width="320" src="images/android-notification-example.png">
+Notifications can display text, play a sound, update a badge, and offer action buttons. Their appearance and behavior depend on the platform, device capabilities, and the user's notification settings.
 
-### Notification components
+| Android 16 - Notification Drawer | iOS 26.5 - Notification Center |
+| :--------- | :------- |
+| <img height="640" src="images/android-notification-example-android16-full.png" alt="Notification drawer showing an appointment reminder on Android 16, with the full Pixel 10 Pro emulator frame"> | <img height="640" src="images/ios-notification-example-ios26-full.png" alt="Notification Center showing an appointment reminder on iOS 26.5, with the full iPhone 17 Pro simulator frame"> |
 
-- Header area
-- Content area
-- Action area
+*Notifications created with this plugin in the Pixel 10 Pro emulator (Android 16) and iPhone 17 Pro simulator (iOS 26.5), with their complete original device frames. The screenshots show the notification drawer on Android and Notification Center on iOS. Android uses the plugin's default channel importance ([`IMPORTANCE_DEFAULT`](#property-androidchannelimportance)), without requesting a heads-up banner. Appearance varies by platform, device, and notification settings.*
 
-### How notifications may be noticed
+## Contents
 
-- Showing a status bar icon
-- Appearing on the lock screen
-- Playing a sound or vibrating
-- Peeking onto the current screen
-- Blinking the device's LED
+- [Installation](#installation) and [supported platforms](#supported-platforms)
+- [Quick start](#basics)
+- [Notification examples](#notification-examples): shared options and [one notification with platform-specific options](#one-notification-with-platform-specific-options)
+- [Permissions](#permissions), [Android notification settings](#check-android-notification-settings), and [notification limits](#notification-limits)
+- [Android behavior](#android-specials), [channels](#android-channels), and [exact alarms](#android-schedule-exact-alarms)
+- [Actions](#actions), [triggers](#triggers), and [events](#events)
+- [Troubleshooting](#troubleshooting)
+- [Methods](#methods)
+- [Property reference](#properties-1): [common](#common-properties), [Android](#android-properties), and [iOS](#ios-properties)
+- [Upgrade notes](#upgrade-notice) and [renamed properties](#changed-properties)
 
-### Supported platforms
+Starting with **version 1.2.5**, asynchronous methods support Promises. The examples use `async` / `await`; native failures reject the Promise and can be handled with `try` / `catch`. Existing callback-based calls remain supported for backward compatibility, but this API style is planned for removal in a future version. No removal version has been set; use Promises for new code. This does not apply to event listeners such as `on()` and `un()`.
 
-- Android 7.0+ (minimum version by cordova-android 13.0.0) with a minimum WebView Version 60 (Android 8 is shipped with a WebView version 58 and must be updated with Google Play Store before)
-- iOS 11.3+ (minimum version by cordova-ios 7.0.0)
+The global `LocalNotifications` alias, channel queries ([`getChannel()`](#getchannel)), `channel.enabled`, and channel-group APIs are also available from version 1.2.5.
+
+### Supported Platforms
+
+- Android 7.0+ with cordova-android 13.0.0 or newer and Android WebView 60 or newer. Update the WebView if the installed version is older.
+- iOS 11.3+ with cordova-ios 7.0.0 or newer.
+
+These are the plugin's baseline requirements. The Cordova platform version selected for your app may require a newer operating system.
+
+The examples use Promises with `async` / `await`. This syntax is supported from **Android WebView 55** and **iOS 10.3**, so it is covered by the plugin's minimum versions above. On Android, JavaScript syntax support depends on the installed WebView version, not just the Android version. See [MDN: await compatibility](https://github.com/mdn/browser-compat-data/blob/main/javascript/operators/await.json) and [WebKit: Safari 10.1 and iOS 10.3](https://webkit.org/blog/7477/new-web-features-in-safari-10-1/).
+
+Use `await` inside an `async` function, as shown in [Quick Start](#basics). Using `await` in a function without `async`, or directly in a regular `<script>`, causes a JavaScript `SyntaxError`. Top-level `await` in JavaScript modules requires newer versions and is not needed by these examples.
 
 ### Installation
 
-The plugin can be installed via [Cordova-CLI][CLI] and is publicly available on [NPM][npm].
-
 #### NPM
 
-Execute from the projects root folder:
+##### Since Version 1.2.4
 
-    $ cordova plugin add cordova-plugin-local-notification
+```bash
+cordova plugin add cordova-plugin-local-notifications-continued
+```
 
 Install a specific version:
 
-    $ cordova plugin add cordova-plugin-local-notification@VERSION
+```bash
+cordova plugin add cordova-plugin-local-notifications-continued@1.2.4
+```
 
-#### Git
-Install the latest head version:
+##### Version Older Than 1.2.4 (Original From [katzer/cordova-plugin-local-notifications](https://github.com/katzer/cordova-plugin-local-notifications))
 
-    $ cordova plugin add https://github.com/katzer/cordova-plugin-local-notifications.git
+```bash
+cordova plugin add cordova-plugin-local-notification@1.2.3
+```
 
-Install from a branch:
+#### GitHub
 
-    $ cordova plugin add https://github.com/katzer/cordova-plugin-local-notifications.git#branch
+Install the latest development version from GitHub:
+
+```bash
+cordova plugin add https://github.com/GitToTheHub/cordova-plugin-local-notifications-continued
+```
 
 Install from a tag:
 
-    $ cordova plugin add https://github.com/katzer/cordova-plugin-local-notifications.git#v1.0.0
+```bash
+cordova plugin add https://github.com/GitToTheHub/cordova-plugin-local-notifications-continued#v1.2.4
+```
 
 Install from a specific commit:
 
-    $ cordova plugin add https://github.com/katzer/cordova-plugin-local-notifications.git#5e4f131
-
-#### Local
-Install from local source:
-
-    $ cordova plugin add <path> --nofetch --nosave --link
-
-## Upgrade Notice
-
-### Version 0.9.0-beta.3 (13.02.2018)
-- Last version which supports `cordova-android` older than `13.0.0` and supports minimum `cordova-android` version `6.0.0` which is Android version `4.1`
-- Last version which supports the Windows platform
-
-### Version 1.0.0 (17.08.2024)
-- Removed Windows platform
-- Support for Android 12-14 and uses AndroidX
-- Raised minimum `cordova-android`version from `6.0.0` to `13.0.0`, which raised the minimum Android version from `4.1` `SDK 16` to `7.0` `SDK 24`
-- Raised minimum `cordova-ios` version from `4.3.0` to `7.0.0`
-- Raised minimum Cordova version from `3.6.0` to `12.0.0`
-- Raised minimum `cordova-plugin-device` version from `2.0.0` to `3.0.0`
-
-### Updates in version 1.1.0 (23.12.2024)
-- Proper handling of Android channels
-- Properties were renamed for the Android platform, see [Changed properties](#changes-since-version-110).
-
-#### Android
-The [Default channel](#default-channel) id was changed from `default-channel-id` to `default_channel`. If you upgrade to this version and schedule notifications, there will be two channels from then on, the old one and the new one. You can remove the old one with [deleteChannel](#deletechannel).
-
-#### iOS
-[iOSForeground](#property-iosforeground) is `true` by default
-
-### Updates in version 1.1.1
-
-#### Android
-The property `vibrate` was renamed to [androidChannelEnableVibration](#property-androidchannelenablevibration).
-
-#### iOS
-A notification will be always showed in the notification center like on Android. Happens also if [iOSForeground](#property-iosforeground) is `false`.
-
-### Updates in Version 1.1.4
-
-#### Android
-Notifications with an old `trigger.at` date will be shown when you schedule them. Before they were ignored.
-
-### Updates in Version 1.1.8
-
-- Notifications with `trigger.at` date more than 5 seconds in the past will be ignored. iOS did always ignore passed notifications.
-- If no [id](#property-id) of a notification is set, it will default to `1` instead of `0`.
-
-## Basics
-
-The plugin creates the object `cordova.plugins.notification.local` and is accessible after the `deviceready` event has been fired.
-
-You can schedule a single notification as follows:
-
-```js
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'My first notification',
-    text: 'Thats pretty easy...'
-});
+```bash
+cordova plugin add https://github.com/GitToTheHub/cordova-plugin-local-notifications-continued#5e4f131
 ```
 
-<img width="320" src="images/ios-notification.png">
+<a id="basics"></a>
+## Quick Start
 
-You have always to set an unique ID for every notification. The plugin does not automatically set an ID. If you do not set an ID, it will default to `1`. If you reuse an ID of a previous scheduled notification, the previous one will be canceled.
-
-The plugin allows to schedule multiple notifications at once:
+Wait for Cordova's `deviceready` event before using `LocalNotifications`. The Quick Start shows the full event handler. Later examples use named `async` functions to make the required context explicit; call them only after `deviceready`. You can also place their bodies inside an existing `async` function or event handler. The global `LocalNotifications` object and the legacy `cordova.plugins.notification.local` namespace refer to the same plugin instance. Existing applications can keep their current namespace. Avoid declaring your own global variable with the name `LocalNotifications`.
+Check the current notification permission before scheduling so your app can respond if notifications are disabled. Users can revoke permission in system settings at any time; do not assume that an earlier grant still applies. This example uses [`requestPermission()`](#requestpermission) to check the current app-level permission and request it when the system allows a prompt.
 
 ```js
-cordova.plugins.notification.local.schedule([
-    {
-        id: 1,
-        title: 'My first notification'
-    },
-    {
-        id: 2,
-        title: 'My second notification'
+document.addEventListener('deviceready', async () => {
+    try {
+        // Check the current app-level permission; the user may have revoked it.
+        // Request permission if needed and handle a denial before scheduling.
+        const granted = await LocalNotifications.requestPermission();
+        if (!granted) {
+            console.log('Notification permission was not granted.');
+            return;
+        }
+
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'My first notification',
+            text: 'Your reminder is ready.',
+            trigger: { in: 5, unit: 'second' }
+        });
+    } catch (error) {
+        console.error('Notification operation failed:', error);
     }
-]);
+}, false);
 ```
+
+On Android, app-level permission does not tell you whether an individual channel is blocked. For apps that rely on reminders, also check the selected channel as shown in [Check Android Notification Settings](#check-android-notification-settings).
+
+The trigger requests delivery after five seconds. Android may deliver it later when exact alarms are not permitted; see [exact alarms](#android-schedule-exact-alarms).
+
+[`schedule()`](#schedule) also checks and requests app-level permission automatically. The explicit check above lets your app explain a denial and offer a way to open settings before attempting to schedule. It does not check whether an individual Android channel is blocked. Request permission at a point where the user understands why your app needs it. See [Permissions](#permissions).
+
+Give each notification a unique numeric [`id`](#property-id). If omitted, the ID defaults to `1`; reusing an ID replaces the previous notification with that ID.
+
+Without a [`trigger`](#triggers), the plugin requests immediate delivery:
+
+```js
+async function quickStartExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 2,
+            title: 'Ready now',
+            text: 'Your download is complete.'
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+quickStartExample();
+```
+
+To schedule several notifications, pass an array:
+
+```js
+async function quickStartExample2() {
+    try {
+        await LocalNotifications.schedule([
+            { id: 3, title: 'First reminder', trigger: { in: 1, unit: 'minute' } },
+            { id: 4, title: 'Second reminder', trigger: { in: 2, unit: 'minute' } }
+        ]);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+quickStartExample2();
+```
+
+### Check Android Notification Settings
+
+Use this check when revisiting notification settings, for example after the app resumes. It checks a channel your app already uses. This example assumes that the [Quick Start](#basics) has successfully scheduled a notification and created `default_channel`. If your app uses a custom channel, use that existing channel's [`androidChannelId`](#property-androidchannelid) instead.
+
+Android 7 has no notification channels, so only app-level settings are checked there. On Android 8 and newer, [`getChannel()`](#getchannel) combines app-level and channel-level blocking in `channel.enabled`. On Android 9 and newer, it also includes channel-group blocking.
+
+```js
+async function checkAndroidNotificationSettingsExample() {
+    try {
+        // Run inside an async function after deviceready.
+        if (cordova.platformId !== 'android') return;
+
+        const androidVersion = parseInt(device.version, 10);
+
+        if (androidVersion < 8) {
+            const enabled = await LocalNotifications.hasPermission();
+            console.log('Android 7 app notifications enabled:', enabled);
+            return;
+        }
+
+        // The default channel was created by the Quick Start notification.
+        const channelId = 'default_channel';
+        const channel = await LocalNotifications.getChannel(channelId);
+        if (channel === null) {
+            console.warn('Expected an existing channel. Check the channel ID and notification setup:', channelId);
+            return;
+        }
+
+        if (!channel.enabled) {
+            console.log('Notifications are blocked by app, channel, or channel-group settings. Please review Android notification settings.');
+            return;
+        }
+
+        console.log('Notifications are enabled for this channel.');
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+checkAndroidNotificationSettingsExample();
+```
+
+The version check uses `device.version` from `cordova-plugin-device`, a dependency of this plugin. Read it after `deviceready`.
+
+**A missing channel is not a permission result.** In Android's notification settings, users can disable individual channels, but cannot delete them. A disabled channel still exists and returns `enabled: false`. In this example, `null` therefore indicates an unexpected missing channel: check the ID, whether the initial scheduling completed, or whether your app deleted the channel with [`deleteChannel()`](#deletechannel). Do not treat `null` as permission denial or ask the user to grant permission because of it.
+
+`channel.enabled` includes the app-level status, so a separate [`hasPermission()`](#haspermission) call is unnecessary on Android 8 and newer. The fields `appNotificationsEnabled`, `blocked`, and `groupBlocked` explain the individual reasons; see [getChannel](#getchannel). An enabled channel does not guarantee sound, exact timing, or delivery in every device mode. Offer [openNotificationSettings](#opennotificationsettings) when the user wants to change their settings.
+
+## Notification Examples
+
+Run these examples after `deviceready`. Each example is independent. They show common combinations; you do not need to specify every option. Omitted options use the [default values](#default-values).
+
+### Shared Options Example
+
+This example uses properties supported on both Android and iOS:
+
+```js
+async function sharedOptionsExampleExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 10,
+            title: 'Appointment reminder',
+            text: 'Your appointment starts in 30 minutes.',
+            trigger: { in: 30, unit: 'minute' },
+            sound: 'default',
+            launch: true,
+            data: { appointmentId: 'appointment-42' }
+        });
+
+        LocalNotifications.on('click', (notification) => {
+            console.log('Open appointment:', notification.data.appointmentId);
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+sharedOptionsExampleExample();
+```
+
+`data` carries your own application data; it is not displayed in the notification. Use it to decide what to open when the user taps the notification. See [common properties](#common-properties), [triggers](#triggers), and [events](#events).
+
+### One Notification With Platform-Specific Options
+
+Combine shared content and conditional platform options in a single [`schedule()`](#schedule) call. Object spread (`...`) includes only the options for the current platform:
+
+```js
+async function oneNotificationWithPlatformSpecificOptionsExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 15,
+            title: 'Appointment reminder',
+            text: 'Your appointment starts in 30 minutes.',
+            trigger: { in: 30, unit: 'minute' },
+            sound: 'default',
+            launch: true,
+            data: { appointmentId: 'appointment-42' },
+
+            ...(cordova.platformId === 'android' ? {
+                androidChannelId: 'appointment_reminders',
+                androidChannelName: 'Appointment reminders',
+                androidChannelImportance: 'IMPORTANCE_DEFAULT',
+                androidAutoCancel: true,
+                androidColor: '#1565C0'
+            } : {}),
+
+            ...(cordova.platformId === 'ios' ? {
+                iOSForeground: true,
+                badgeNumber: 1
+            } : {})
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+oneNotificationWithPlatformSpecificOptionsExample();
+```
+
+> [!NOTE]
+> Object spread in `{ ...options }` requires Android WebView 60 or newer and iOS 11.3 or newer, matching the minimum versions listed in [Supported Platforms](#supported-platforms). Android 7 devices with an older, non-updated WebView may not understand this syntax; use `Object.assign()` instead if your application needs to support them. The plugin uses `Object.assign()` internally in some places for this compatibility reason. Rest parameters such as `function (event, ...args) {}` are a different JavaScript feature with earlier support; their presence in the plugin does not imply support for object spread. See [MDN: Spread Syntax](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Spread_syntax#browser_compatibility).
+
+Both platforms use the same ID, title, text, trigger, and application data. Android adds channel and appearance settings; iOS adds foreground presentation and badge settings. Only the current platform's options are passed to the plugin, avoiding warnings about unknown properties. [`badgeNumber`](#property-badgenumber) is shared by both platforms, but this example deliberately sets it only on iOS because its behavior differs by platform.
+
+On Android 8 and newer, channel settings control sound, vibration, and importance for all notifications using that channel. [`schedule()`](#schedule) creates the selected channel if needed; without channel properties, it uses the [default channel](#default-channel). You do not need to call [`createChannel()`](#createchannel) first. Reusing a channel ID does not reset its settings, which the user can change in Android's system settings. See [Android Channels](#android-channels) for details, including separate channel creation. Android 7 has no notification channels; applicable settings are applied to individual notifications.
+
+On iOS, [`iOSForeground`](#property-iosforeground) allows a banner while the app is open. `badgeNumber: 1` sets the badge to one rather than incrementing it. Vibration cannot be configured independently of sound. See [iOS Properties](#ios-properties), [badgeNumber](#property-badgenumber), and [sound](#property-sound).
+
+For other notification types, see [action buttons and text input](#actions), [images and attachments](#property-attachments), [progress indicators](#progress), [message summaries](#summarizing), and [grouping](#grouping). These features are documented separately because they are not all applicable to the same notification.
 
 ## Notification Limits
-On each platform are limits about how much notifications can be scheduled:
+The number of pending notifications is limited by the platform:
 
 - iOS: 64
 - Android: 500
 
-Repeating notifications count as 1 notification.
+A repeating notification counts as one pending notification.
 
-## Properties
-A notification does have a set of configurable properties. See [all properties](#properties-1).
+<a id="properties"></a>
+## Choosing Notification Options
+
+Start with [`id`](#property-id), `title`, and `text`, then add a [`trigger`](#triggers) for delayed or repeating delivery.
+
+- [Common properties](#common-properties) are supported on both platforms, although behavior can differ.
+- [Android properties](#android-properties) configure Android channels, appearance, and delivery behavior.
+- [iOS properties](#ios-properties) configure iOS-specific behavior.
+- [Available properties](#available-properties) explain individual options in more detail.
+
+Use the current property names in new code. If you are adapting an older example, check [Changed properties](#changed-properties).
 
 ## Permissions
-On iOS and Android 13+ permissions must be requested from the user before notifications can be posted. This is done automatically, when scheduling a notification. If you want do it manually, you can use [requestPermission](#requestpermission). Please keep in mind, that the user can still change the permission later in the system. If you want to check, if you have still the permission to post notifications, use [hasPermission](#haspermission).
 
-<img width="240" src="images/ios-request-permission.png">
-<img width="240" src="images/android-request-permission.png">
+On iOS and Android 13 or newer, the user must allow notifications before your app can post them. [`schedule()`](#schedule) requests this permission automatically. You can also call [requestPermission](#requestpermission) explicitly, as shown in the [quick start](#basics).
 
-On Android, the permissions must be requested since Android 13. In earlier versions no permissions must be granted.
+### Recheck Permission After Settings Changes
 
-## Android specials
+A previous grant is not permanent. Users can disable notifications later, including while your app is in the background. Do not rely on a permanently cached permission result.
 
-### Notification channels
-Since Android 8 notification channels must be created to post noitifications. A [default channel](#default-channel) will be created for you, if you do not create one. You can also create your own channel by [createChannel](#createchannel) or when [scheduling a notification](#create-channel-by-posting-a-notification). For deleting a channel use [deleteChannel](#deletechannel).
+Choose the method according to what your app is doing:
 
-### Inexact alarms since Android 12
+- **Enabling or scheduling reminders:** call [requestPermission](#requestpermission) directly and handle its result, as shown in the [Quick Start](#basics). You do not need to call [`hasPermission()`](#haspermission) first. If permission is already granted, no new dialog is needed.
+- **Displaying the current permission status:** use [hasPermission](#haspermission) to check without requesting permission. For example, refresh a status indicator when your app resumes after the user visits system settings.
+
+[`schedule()`](#schedule) already checks and requests app-level permission automatically. An explicit [`requestPermission()`](#requestpermission) call lets your app respond to a denial before attempting to schedule, for example by explaining how to enable notifications in settings.
+
+The following example only reads the status when the app resumes; it does not request permission. Register the listener after `deviceready`:
+
+```js
+document.addEventListener('resume', async () => {
+    try {
+        const granted = await LocalNotifications.hasPermission();
+        // Update your app's permission status indicator.
+        console.log('Notifications allowed:', granted);
+    } catch (error) {
+        console.error('Notification operation failed:', error);
+    }
+}, false);
+```
+
+The system decides whether to show a permission dialog. Calling [`requestPermission()`](#requestpermission) does not guarantee another prompt if the user has already made a choice. Users can change permissions later in system settings; see [openNotificationSettings](#opennotificationsettings).
+
+| Android | iOS |
+| :------ | :-- |
+| <img width="240" src="images/android-request-permission.png" alt="Android notification permission dialog"> | <img width="240" src="images/ios-request-permission.png" alt="iOS notification permission dialog"> |
+
+### Android: App Permission and Channel Settings
+
+Android has two separate levels of notification control:
+
+- **App level:** users can disable notifications for the entire app. On Android 13 and newer, this includes the `POST_NOTIFICATIONS` runtime permission. Earlier Android versions also allow notifications to be disabled in system settings.
+- **Channel level (Android 8 and newer):** users can block an individual channel or change its sound, vibration, and importance while leaving notifications enabled for the app. See [Android channel settings](https://developer.android.com/develop/ui/views/notifications/channels).
+
+**App and channel checks are separate:** [`hasPermission()`](#haspermission) and [`requestPermission()`](#requestpermission) check the app-level status. On Android they use `areNotificationsEnabled()`; they do not inspect a specific channel. Use [getChannel](#getchannel) to read the channel's current settings, including whether the channel or its group is blocked. App-level permission alone does not guarantee that a notification on a particular channel will be displayed or make a sound.
+
+If reminders are missing despite app-level permission being granted, ask the user to check the relevant channel in Android's notification settings. [openNotificationSettings](#opennotificationsettings) opens the app's notification settings; it does not automatically re-enable a blocked channel.
+
+
+For platform details, see [Android notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission) and [Apple: Asking permission to use notifications](https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications).
+
+Notification permission and Android's **exact alarm permission** are separate. Notification permission allows your app to display notifications; exact alarm permission affects when scheduled notifications can be delivered. See [exact alarms](#android-schedule-exact-alarms).
+
+## Troubleshooting
+
+| Problem | What to check |
+| :------ | :------------ |
+| `LocalNotifications` is unavailable | Install the plugin, rebuild the native app, and wait for `deviceready`. The plugin supports Android and iOS, not a regular browser page. |
+| A notification does not appear | Check [notification permission](#permissions), system notification settings, and the selected Android channel. Make sure the trigger is not in the past. |
+| A reminder arrives later than requested on Android | Check [exact alarm permission](#android-schedule-exact-alarms), [Doze](#doze-and-standby), and battery restrictions. Notification permission alone does not enable exact timing. |
+| A notification replaces an earlier one | Give each notification a unique numeric [ID](#property-id). The default is `1`. |
+| Changing sound or vibration has no effect on Android | Check whether the [channel](#android-channels) already exists. New values do not reset an existing channel's settings. |
+| No banner appears while the app is open on Android | Check the selected channel's [importance](#property-androidchannelimportance). `IMPORTANCE_DEFAULT` normally shows a notification in the drawer; a heads-up banner requires `IMPORTANCE_HIGH` and compatible user settings. The app being open does not by itself suppress notifications. |
+| No banner appears while the app is open on iOS | Check [iOSForeground](#property-iosforeground) and the user's notification settings. |
+| Local notifications appear in another plugin's push handler on iOS | Use the current plugin build. Local notifications from this plugin should be handled here, while other notifications are forwarded to the previous iOS notification delegate. See [iOSForeground](#property-iosforeground) for integration requirements. |
+| A completion log appears before the permission result | Await [`schedule()`](#schedule) before logging that scheduling completed. Completion does not mean the notification has been displayed. |
+| iOS action buttons are not visible | Press and hold the notification to expand it. See [Actions](#actions). |
+| A custom image or sound cannot be found | Check the property's supported platforms and [resource patterns](#resource-resolving). |
+
+## Android Specials
+
+### Notification Channels
+Android 8 and newer require a channel for each notification. The plugin creates a [default channel](#default-channel) if you do not specify one. Create your own channel with [createChannel](#createchannel) or by [scheduling a notification with channel properties](#create-channel-by-posting-a-notification). Use [deleteChannel](#deletechannel) to remove a channel. See the [combined platform example](#one-notification-with-platform-specific-options) for the complete flow.
+
+### Inexact Alarms Since Android 12
 Since Android 12 alarms will be scheduled inexact by default. On Android 12 (API level 31) and higher, the system invokes the alarm within one hour of the supplied trigger time, unless any battery-saving restrictions are in effect such as battery saver or Doze. Most apps can schedule tasks and events using inexact alarms to complete several common use cases. If your app's core functionality depends on a precisely-timed alarm — such as for an alarm clock app or a calendar app — then it's OK to use an exact alarm instead.
 
 See [Schedule exact alarms](#android-schedule-exact-alarms), if you want use exact alarms.
 
 See [Android documentation](https://developer.android.com/develop/background-work/services/alarms/schedule) for more information.
 
-### App hibernation / App unused
+### App Hibernation / App Unused
 If your app runs on Android 12 and newer and the user doesn't interact with your app for 3 months, the system places your app in a hibernation state which will cancel all pending notifications and revokes permissions. When the user interacts with your app again, the app exits hibernation and the notifications will be re-scheduled. It doesn't count as app usage if the user dismisses a notification. If the app is hibernated, the user will get informed about it:
 
-<img width="320" src="images/android-app-hibernation-notification.png">
+<img width="320" src="images/android-app-hibernation-notification.png" alt="Android unused-app notification">
 
 The documentation says that permissions are also revoked, but testing the hibernation behavior on an Android 15 emulator showed, that the app keeps the permission to post notifications.
 
@@ -187,23 +405,23 @@ The documentation says that permissions are also revoked, but testing the hibern
 - To see a complete list, what counts as app usage and what not, see [App hibernation > App usage](https://developer.android.com/topic/performance/app-hibernation#app-usage).
 - 3 months are based on executing `adb shell device_config get permissions \ auto_revoke_unused_threshold_millis2` which will return `7776000000` milliseconds on an Android 15 Emulator which are nearly 3 months (~2.96 months).
 
-#### Manage App hibernation
+#### Manage App Hibernation
 
 You can get the status of the setting by calling [getUnusedAppRestrictionsStatus](#getunusedapprestrictionsstatus). To redirect the user to the setting, call [openManageUnusedAppRestrictions](#openmanageunusedapprestrictions). Before opening the setting, you can inform the user about this behavior and explain which setting he has to deactivate. When opening the settings, the system will not scroll to the right entry and the setting is named differently on different Android versions:
 
 Sample Android 12:
 
-<img width="240" src="images/android-app-hibernation-settings-android-12.png">
+<img width="240" src="images/android-app-hibernation-settings-android-12.png" alt="Android app hibernation settings android 12">
 
 On other Android versions it is named differently:
 
 Android 13/14:
 
-<img width="320" src="images/android-app-hibernation-settings-android-13-14.png">
+<img width="320" src="images/android-app-hibernation-settings-android-13-14.png" alt="Android app hibernation settings android 13 14">
 
 Android 15:
 
-<img width="320" src="images/android-app-hibernation-settings-android-15.png">
+<img width="320" src="images/android-app-hibernation-settings-android-15.png" alt="Android app hibernation settings android 15">
 
 ### Doze and Standby
 
@@ -215,22 +433,24 @@ App Standby does not affect you when showing a notification.
 
 You can read everything about it in the [Android documentatation](https://developer.android.com/training/monitoring-device-state/doze-standby).
 
-### Alarm rescheduling
+### Alarm Rescheduling
+
+On Android, restoration runs on a background worker. Before restoring alarms, the plugin removes expired final occurrences that cannot be displayed because notifications are disabled for the app, their channel, or their channel group. These records otherwise cannot be cleared by clicking or dismissing a notification. Cleanup is written in one batch.
+
+Future notifications and recurring requests with remaining occurrences are retained even when their channel is currently blocked. Overdue notifications that can still be displayed are restored as before. A missing channel is not treated as blocked, since scheduling can recreate it.
 
 #### App Update
 Android removes all alarms when the app is updated. The plugin reschedules all alarms by a [BroadcastReceiver](https://developer.android.com/develop/background-work/background-tasks/broadcasts) listening to [ACTION_MY_PACKAGE_REPLACED](https://developer.android.com/reference/android/content/Intent#ACTION_MY_PACKAGE_REPLACED).
 
-#### Device reboot
+#### Device Reboot
 
 Android removes all alarms when the device reboots. The plugin reschedules all alarms by a [BroadcastReceiver](https://developer.android.com/develop/background-work/background-tasks/broadcasts) listening to [ACTION_BOOT_COMPLETED](https://developer.android.com/reference/android/content/Intent#ACTION_BOOT_COMPLETED), but only after the device has been unlocked.
 
-#### User grants exact alarms
+#### User Grants Exact Alarms
 
 If you use [SCHEDULE_EXACT_ALARM](#exact-alarms-user-grants-permission) for scheduling exact alarms and the user permits the permission in the "Alarms & Reminders", inexact alarms will be rescheduled as exact alarms. This is done by a [BroadcastReceiver](https://developer.android.com/develop/background-work/background-tasks/broadcasts) listening to [ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED](https://developer.android.com/reference/android/app/AlarmManager#ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED). This action will not be called if the user revokes the permission. All exact alarms will be canceled then.
 
-[](README.md#android-15-alarms-get-canceled-on-force-stop)
-
-#### Android 15: Alarms get canceled on `Force stop`
+#### Android 15: Alarms Get Canceled on `Force stop`
 Since Android 15 all pending alarms will get canceled if the user force stops an app, this is a change by Google, see https://developer.android.com/about/versions/15/behavior-changes-all#enhanced-stop-states. The alarms will be re-registered, if the user starts the app again. If the user clears the app from the app stack the alarms will not get canceled.
 
 Keep in mind, that force stopping is only known by advised users and if they do it, they have a reason to do this and they should be aware, that the app will no longer function correctly as the System also states when clicking on `Force stop` by showing an alert with the message `If you force stop an app, it may misbehave.`
@@ -240,19 +460,27 @@ Keep in mind, that force stopping is only known by advised users and if they do 
 You can add actions to a notification, which can be a button or an input.
 Before you can use them you have to create an action group with some actions.
 
-```javascript
-// Creates an action group with the id 'YES_NO_CATEGORY' and two actions.
-cordova.plugins.notification.local.addActions('YES_NO_CATEGORY', [
-    {
-        id: 'YES_ACTION', // Action id
-        title: 'Yes', // Action button title
-        launch: true // Click on action will open the app
-    },
-    {
-        id: 'NO_ACTION',
-        title: 'No'
+```js
+async function actionsExample() {
+    try {
+        // Creates an action group with the id 'YES_NO_CATEGORY' and two actions.
+        await LocalNotifications.addActions('YES_NO_CATEGORY', [
+            {
+                id: 'YES_ACTION', // Action id
+                title: 'Yes', // Action button title
+                launch: true // Click on action will open the app
+            },
+            {
+                id: 'NO_ACTION',
+                title: 'No'
+            }
+        ]);
+    } catch (error) {
+        console.error(error);
     }
-]);
+}
+
+actionsExample();
 ```
 
 To see which properties can be set see [Action properties](#action-properties).
@@ -265,18 +493,26 @@ If the `type` of an action is not set, it defaults to `button`.
 
 After the action group is defined, you can assign it to a notification:
 
-```javascript
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'Justin Rhyss',
-    text: 'Do you want to go see a movie tonight?',
-    actions: 'YES_NO_CATEGORY'
-});
+```js
+async function actionsExample2() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'Justin Rhyss',
+            text: 'Do you want to go see a movie tonight?',
+            actions: 'YES_NO_CATEGORY'
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+actionsExample2();
 ```
 
 <p style="text-align: center;">
-    <img width="320" src="images/ios-actions.png">
-    <img width="320" src="images/android-actions.png">
+    <img width="320" src="images/ios-actions.png" alt="iOS notification with action buttons">
+    <img width="320" src="images/android-actions.png" alt="Android notification with action buttons">
 </p>
 
 On iOS the actions are not visible by default. You have to long press on the notification to see them.
@@ -285,62 +521,78 @@ On iOS the actions are not visible by default. You have to long press on the not
 
 Create an action group with an action input:
 
-```javascript
-cordova.plugins.notification.local.addActions('REPLY_NO_CATEGORY', [
-    {
-        id: 'REPLY_ACTION',
-        type: 'input',
-        title: 'Reply',
-        emptyText: 'Type message',
-        launch: true // Will open the app
-    },
-    {
-        id: 'NO_ACTION',
-        title: 'No'
+```js
+async function actionInputExample() {
+    try {
+        await LocalNotifications.addActions('REPLY_NO_CATEGORY', [
+            {
+                id: 'REPLY_ACTION',
+                type: 'input',
+                title: 'Reply',
+                emptyText: 'Type message',
+                launch: true // Will open the app
+            },
+            {
+                id: 'NO_ACTION',
+                title: 'No'
+            }
+        ]);
+    } catch (error) {
+        console.error(error);
     }
-]);
+}
+
+actionInputExample();
 ```
 
 To see which properties can be set for an action input see [Action properties](#action-properties).
 
 Schedule notification with the defined action group:
 
-```javascript
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'Justin Rhyss',
-    text: 'Do you want to go see a movie tonight?',
-    actions: 'REPLY_NO_CATEGORY'
-});
+```js
+async function actionInputExample2() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'Justin Rhyss',
+            text: 'Do you want to go see a movie tonight?',
+            actions: 'REPLY_NO_CATEGORY'
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+actionInputExample2();
 ```
 
 | iOS          | Android      |
 | :----------- | :----------- |
-| <img width="240" src="images/ios-actions-with-input.png"> | <img width="240" src="images/android-actions-with-input-not-clicked.png"><br><img width="240" src="images/android-actions-with-input-clicked.png"> |
+| <img width="240" src="images/ios-actions-with-input.png" alt="iOS notification with a text reply field"> | <img width="240" src="images/android-actions-with-input-not-clicked.png" alt="Android notification with a reply action"><br><img width="240" src="images/android-actions-with-input-clicked.png" alt="Android notification with an expanded reply field"> |
 
-#### Read input data
+#### Read Input Data
 
 You have to subscribe to the event of the action id. The parameter `event` in the event callback will contain the input data of the user:
 
-```javascript
-cordova.plugins.notification.local.on('REPLY_ACTION', (notification, event) => {
+```js
+LocalNotifications.on('REPLY_ACTION', (notification, event) => {
     // User made an input, event.text contains the input
     console.log("user input data=" + event.text);
 });
 ```
 
 
-##### Android sepcifics
+##### Android Specifics
 
 When a notification has an input action, it can't be cleared from the statusbar (see
 [Stackoverflow](https://stackoverflow.com/questions/54219914/cancel-notification-with-remoteinput-not-working) or [plugin issue #2080](https://github.com/katzer/cordova-plugin-local-notifications/issues/2080)).
-Google recommends to update the notification after the user made an input and show the reply without the actions. This plugin does this, but without showing the reply of the user and directly clear the notification after the update. Because the notiification will be updated after the input, you will get also an `update` event for that notification.
+Google recommends to update the notification after the user made an input and show the reply without the actions. This plugin does this, but without showing the reply of the user and directly clear the notification after the update. Because the notiification will be updated after the input, you will get also an [`update`](#methods) event for that notification.
 
-### Handle action events
+### Handle Action Events
 
 See [Subscribe to an action event](#subscribe-to-an-action-event).
 
-### Action properties
+### Action Properties
 
 #### Common
 
@@ -351,35 +603,49 @@ These common properties can be specified for an action of type `button` or `inpu
 | id           | x       | x   | Action id. Also needed to listen to the [action event](#subscribe-to-an-action-event). |
 | title        | x       | x   | Title of the action button |
 | launch       | x       | x   | If the app should be launched, when the user clicks on an action button or sends the input of an action input. Default is `false`. |
-| ui           |         | x   | <img src="images/apple-icon.svg" width="16"> Can be set to `decline` which will display the action button with special highlighting to indicate that it performs a destructive task. Sets natively [UNNotificationActionOptionDestructive](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/destructive?language=objc). |
-| needsAuth    |         | x   | <img src="images/apple-icon.svg" width="16"> If set to `true` the action can be performed only on an unlocked device. When the user selects an action with this option, the system prompts the user to unlock the device. After unlocking, the system notifies your app of the selected action. You might use option to perform actions that require accessing data that is encrypted while the device is locked. Sets natively [UNNotificationActionOptionAuthenticationRequired](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/authenticationrequired?language=objc). |
-| icon         | x       |     | <img src="images/android-icon.svg" width="16"> Is not supported anymore for normal notifications since Android 7, see [Google Blog article for notifications on Android 7](https://android-developers.googleblog.com/2016/06/notifications-in-android-n.html). It will be only used on Android Wear. |
+| ui           |         | x   | <img src="images/apple-icon.svg" width="16" alt="iOS"> Can be set to `decline` which will display the action button with special highlighting to indicate that it performs a destructive task. Sets natively [UNNotificationActionOptionDestructive](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/destructive?language=objc). |
+| needsAuth    |         | x   | <img src="images/apple-icon.svg" width="16" alt="iOS"> If set to `true` the action can be performed only on an unlocked device. When the user selects an action with this option, the system prompts the user to unlock the device. After unlocking, the system notifies your app of the selected action. You might use option to perform actions that require accessing data that is encrypted while the device is locked. Sets natively [UNNotificationActionOptionAuthenticationRequired](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/authenticationrequired?language=objc). |
+| icon         | x       |     | <img src="images/android-icon.svg" width="16" alt="Android"> Is not supported anymore for normal notifications since Android 7, see [Google Blog article for notifications on Android 7](https://android-developers.googleblog.com/2016/06/notifications-in-android-n.html). It will be only used on Android Wear. |
 
-#### Action input properties
+#### Action Input Properties
 
 These properties can additionally be specified for an `input` action:
 
 | Property     | Android | iOS | Description |
 | :----------- | :------ | :-- | :---------- |
 | emptyText    | x       | x   | Placeholder text for input field. |
-| submitTitle  |         | x   | <img src="images/apple-icon.svg" width="16"> Title for submit button. Defaults to `Submit`. |
-| editable     | x       |     | <img src="images/android-icon.svg" width="16"> Specifies whether the user can provide arbitrary text values. If you specify `false`, you must provide a non-null and non-empty array for `choices`. Default is `true`. |
-| choices      | x       |     | <img src="images/android-icon.svg" width="16"> A String array of pre-defined choices for users input. You must provide a non-null and non-empty array if you disabled free form input by setting `editable` to `false`. |
+| submitTitle  |         | x   | <img src="images/apple-icon.svg" width="16" alt="iOS"> Title for submit button. Defaults to `Submit`. |
+| editable     | x       |     | <img src="images/android-icon.svg" width="16" alt="Android"> Specifies whether the user can provide arbitrary text values. If you specify `false`, you must provide a non-null and non-empty array for `choices`. Default is `true`. |
+| choices      | x       |     | <img src="images/android-icon.svg" width="16" alt="Android"> A String array of pre-defined choices for users input. You must provide a non-null and non-empty array if you disabled free form input by setting `editable` to `false`. |
 
 ## Triggers
 
 Notifications may trigger immediately or depend on calendar or location.
 
-### Fixed date
+Omit `trigger` to request immediate delivery. On iOS, the plugin uses Apple's [request without a native trigger](https://developer.apple.com/documentation/usernotifications/unnotificationrequest/init(identifier:content:trigger:)); a calendar date that has already passed is not a reliable way to request immediate delivery. On Android, the plugin posts an already-due notification directly.
+
+After the permission check, `schedule()` skips explicit timestamps that are five seconds or more in the past. A one-off timestamp less than five seconds overdue requests immediate delivery. A future one-off iOS timestamp is converted to a native time interval so subsecond dates are not rounded down to an already-past calendar second. Repeating calendar triggers retain their calendar behavior.
+
+`await schedule(...)` waits for the scheduling operation, including its permission check, to finish. It does not wait until a notification is delivered, displayed, or clicked. System settings still determine sound and banner presentation. Use a distinct [ID](#property-id) for each notification you want to keep; scheduling another notification with the same ID replaces the earlier request, even when both calls are awaited.
+
+### Fixed Date
 Trigger at a fixed date:
 
 ```js
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'Design team meeting',
-    text: '3:00 - 4:00 PM',
-    trigger: { at: new Date(2017, 10, 27, 15) }
-});
+async function fixedDateExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'Design team meeting',
+            text: '3:00 - 4:00 PM',
+            trigger: { at: new Date(Date.now() + 60 * 60 * 1000) }
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+fixedDateExample();
 ```
 
 | Property      | Type    | Value            | Android | iOS |
@@ -390,11 +656,19 @@ cordova.plugins.notification.local.schedule({
 Relative from now:
 
 ```js
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'Design team meeting',
-    trigger: { in: 1, unit: 'hour' }
-});
+async function relativeExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'Design team meeting',
+            trigger: { in: 1, unit: 'hour' }
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+relativeExample();
 ```
 
 | Property      | Type    | Value            | Android | iOS |
@@ -407,11 +681,19 @@ cordova.plugins.notification.local.schedule({
 Repeat relative from now:
 
 ```js
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'Design team meeting',
-    trigger: { every: 'day', count: 5 } // count is only supported by Android
-});
+async function repeatingExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'Design team meeting',
+            trigger: { every: 'day', count: 5 } // count is only supported by Android
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+repeatingExample();
 ```
 
 | Property      | Type    | Value            | Android | iOS | Note |
@@ -419,16 +701,24 @@ cordova.plugins.notification.local.schedule({
 | before        | Date    |                  | x       |     | |
 | firstAt       | Date    |                  | x       |     | |
 | count         | Int     |                  | x       |     |      |
-| every         | String  | `minute`, `hour`, `day`, `week`, `month`, `quarter` <img src="images/android-icon.svg" width="16">, `year` | x       | x   | |
+| every         | String  | `minute`, `hour`, `day`, `week`, `month`, `quarter` <img src="images/android-icon.svg" width="16" alt="Android">, `year` | x       | x   | |
 
 Trigger every time the date matches:
 
 ```js
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'Happy Birthday!!!',
-    trigger: { every: { month: 10, day: 27, hour: 9, minute: 0 } }
-});
+async function repeatingExample2() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'Happy Birthday!!!',
+            trigger: { every: { month: 10, day: 27, hour: 9, minute: 0 } }
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+repeatingExample2();
 ```
 
 | Property      | Type    | Value            | Android | iOS | Note |
@@ -436,24 +726,32 @@ cordova.plugins.notification.local.schedule({
 | before        | Date    |                  | x       |     | |
 | after         | Date    |                  | x       |     | |
 | count         | Int     |                  | x       |     |      |
-| every         | Object  | `minute`, `hour`, `day`, `weekday`, `weekdayOrdinal` <img src="images/apple-icon.svg" width="16">, `week` <img src="images/apple-icon.svg" width="16">, `weekOfMonth`, `month`, `quarter`  <img src="images/apple-icon.svg" width="16"> | x       | x   | |
+| every         | Object  | `minute`, `hour`, `day`, `weekday`, `weekdayOrdinal` <img src="images/apple-icon.svg" width="16" alt="iOS">, `week` <img src="images/apple-icon.svg" width="16" alt="iOS">, `weekOfMonth`, `month`, `quarter`  <img src="images/apple-icon.svg" width="16" alt="iOS"> | x       | x   | |
 
-### Location based
-<img src="images/apple-icon.svg" width="16"> iOS only
+### Location Based
+<img src="images/apple-icon.svg" width="16" alt="iOS"> iOS only
 
 To trigger when the user enters a region:
 
 ```js
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'Welcome to our office',
-    trigger: {
-        type: 'location',
-        center: [x, y],
-        radius: 15,
-        notifyOnEntry: true
+async function locationBasedExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'Welcome to our office',
+            trigger: {
+                type: 'location',
+                center: [52.52, 13.405], // Example latitude and longitude; replace with your location.
+                radius: 15,
+                notifyOnEntry: true
+            }
+        });
+    } catch (error) {
+        console.error(error);
     }
-});
+}
+
+locationBasedExample();
 ```
 
 | Property      | Type    | Value            | Android | iOS | Note |
@@ -465,25 +763,33 @@ cordova.plugins.notification.local.schedule({
 | single        | Boolean |                  |         | x   |      |
 
 ## Progress
-<img src="images/android-icon.svg" width="16"> Android only
+<img src="images/android-icon.svg" width="16" alt="Android"> Android only
 
 Notifications can include an animated progress indicator that shows users the status of an ongoing operation.
 
 ```js
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'Sync in progress',
-    text: 'Copied 2 of 10 files',
-    androidProgressBar: {
-        value: 20, // Default 0
-        maxValue: 100, // Default 100
-        indeterminate: false // Default false
+async function progressExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'Sync in progress',
+            text: 'Copied 2 of 10 files',
+            androidProgressBar: {
+                value: 20, // Default 0
+                maxValue: 100, // Default 100
+                indeterminate: false // Default false
+            }
+        });
+    } catch (error) {
+        console.error(error);
     }
-});
+}
+
+progressExample();
 ```
 
 <p style="text-align: center;">
-    <img src="images/android-progress.png">
+    <img src="images/android-progress.png" alt="Android notification with a progress bar">
 </p>
 
 Calls [NotificationCompat.Builder#setProgress(int,int,boolean)](https://developer.android.com/reference/androidx/core/app/NotificationCompat.Builder#setProgress(int,int,boolean))
@@ -501,59 +807,83 @@ Use determinate mode for the progress bar when you want to show that a specific 
 See [ProgressBar#determinate-progress](https://developer.android.com/reference/android/widget/ProgressBar.html#determinate-progress)
 
 ## Patterns
-<img src="images/android-icon.svg" width="16"> Android only
+<img src="images/android-icon.svg" width="16" alt="Android"> Android only
 
 Split the text by line breaks if the message comes from a single person and just too long to show in a single line.
 
 ```js
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'The Big Meeting',
-    text: '4:15 - 5:15 PM\nBig Conference Room',
-    androidSmallIcon: 'res://ic_menu_my_calendar',
-    androidLargeIcon: 'res://large_icon'
-});
+async function patternsExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'The Big Meeting',
+            text: '4:15 - 5:15 PM\nBig Conference Room',
+            androidSmallIcon: 'res://ic_menu_my_calendar',
+            androidLargeIcon: 'res://large_icon'
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+patternsExample();
 ```
 
 <p style="text-align: center;">
-    <img src="images/android-inbox.png">
+    <img src="images/android-inbox.png" alt="Android inbox-style notification">
 </p>
 
 ## Summarizing
-<img src="images/android-icon.svg" width="16"> Android only
+<img src="images/android-icon.svg" width="16" alt="Android"> Android only
 
 Instead of displaying multiple notifications, you can create one notification that summarizes them all.
 
 ```js
-cordova.plugins.notification.local.schedule({
-    id: 15,
-    title: 'Chat with Irish',
-    androidLargeIcon: 'res://large_icon',
-    androidMessages: [
-        { person: 'Me', message: 'I miss you' },
-        { person: 'Irish', message: 'I miss you more!' },
-        { person: 'Me', message: 'I always miss you more by 10%' }
-    ]
-});
+async function summarizingExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 15,
+            title: 'Chat with Irish',
+            androidLargeIcon: 'res://large_icon',
+            androidMessages: [
+                { person: 'Me', message: 'I miss you' },
+                { person: 'Irish', message: 'I miss you more!' },
+                { person: 'Me', message: 'I always miss you more by 10%' }
+            ]
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+summarizingExample();
 ```
 
 <p style="text-align: center;">
-    <img src="images/android-chat.png">
+    <img src="images/android-chat.png" alt="Android messaging-style notification">
 </p>
 
 To add a new message to the existing chat:
 
 ```js
-cordova.plugins.notification.local.update({
-    id: 15,
-    androidMessages: [{ person: 'Irish', message: 'Bye bye' }]
-});
+async function summarizingExample2() {
+    try {
+        await LocalNotifications.update({
+            id: 15,
+            androidMessages: [{ person: 'Irish', message: 'Bye bye' }]
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+summarizingExample2();
 ```
 
 For displaying the messages, [NotificationCompat.MessagingStyle](https://developer.android.com/reference/androidx/core/app/NotificationCompat.MessagingStyle) will be used.
 
 ### Properties for `androidMessages`
-```javascript
+```js
 androidMessags: [
     {
         message: "The message", // Default is `null`
@@ -573,7 +903,7 @@ Possible values:
 - `shared://personIcon.png` - Resource from the shared folder, see [documentation](#resource-pattern-shared)
 
 ## Grouping
-<img src="images/android-icon.svg" width="16"> Android only
+<img src="images/android-icon.svg" width="16" alt="Android"> Android only
 
 Your app can present multiple notifications as a single group:
 
@@ -581,89 +911,193 @@ Your app can present multiple notifications as a single group:
 - The child notifications are presented without duplicate header information.
 
 ```js
-cordova.plugins.notification.local.schedule([
-    {
-        id: 1,
-        title: 'Design team meeting',
-        ...
-    },
-    {
-        id: 2,
-        androidSummary: 'me@gmail.com',
-        androidGroup: 'email',
-        androidGroupSummary: true
-    },
-    {
-        id: 3,
-        title: 'Please take all my money',
-        ...,
-        androidGroup: 'email'
-    },
-    {
-        id: 4,
-        title: 'A question regarding this plugin',
-        ...,
-        androidGroup: 'email'
-    },
-    {
-        id: 5,
-        title: 'Wellcome back home',
-        ...,
-        androidGroup: 'email'
+async function groupingExample() {
+    try {
+        await LocalNotifications.schedule([
+            {
+                id: 1,
+                title: 'Design team meeting',
+            },
+            {
+                id: 2,
+                androidSummary: 'me@gmail.com',
+                androidGroup: 'email',
+                androidGroupSummary: true
+            },
+            {
+                id: 3,
+                title: 'Please take all my money',
+                androidGroup: 'email'
+            },
+            {
+                id: 4,
+                title: 'A question regarding this plugin',
+                androidGroup: 'email'
+            },
+            {
+                id: 5,
+                title: 'Welcome back home',
+                androidGroup: 'email'
+            }
+        ]);
+    } catch (error) {
+        console.error(error);
     }
-]);
+}
+
+groupingExample();
 ```
 
 <p style="text-align: center;">
-    <img src="images/android-stack.png">
+    <img src="images/android-stack.png" alt="Grouped Android notifications">
 </p>
 
-## Android channels
+## Android Channels
 
-### Default channel
-The following settings will be used for the default Android channel.
+A channel represents a category such as reminders or messages. On Android 8 and newer, sound, vibration, lights, and importance belong to the channel, rather than to each individual notification.
 
-```javascript
-{
+Choose a stable channel ID and a name the user can recognize in system settings. Set sound, vibration, and importance when the channel is first created. Changing these options in a later [`schedule()`](#schedule), [`createChannel()`](#createchannel), or [`setDefaults()`](#setdefaults) call does not override an existing channel's settings. Users control these settings after creation. Android still allows the channel name and description to be updated. See [Android: Create and manage notification channels](https://developer.android.com/develop/ui/views/notifications/channels).
+
+On Android 7, channel IDs do not select system channels; applicable sound, vibration, and priority settings are applied to individual notifications instead.
+
+
+### Android Channel With a Custom Sound
+
+Add your audio file to `www/audio/reminder.mp3` in your Cordova app, then rebuild the app so the file is packaged with it. Run this example after `deviceready`:
+
+```js
+async function androidChannelWithACustomSoundExample() {
+    try {
+        if (cordova.platformId === 'android') {
+            const granted = await LocalNotifications.requestPermission();
+            if (!granted) {
+                console.log('Android: notification permission is denied.');
+                return;
+            }
+
+            await LocalNotifications.schedule({
+                id: 70,
+                title: 'Appointment reminder',
+                text: 'Your appointment starts soon.',
+                androidChannelId: 'reminders_custom_sound',
+                androidChannelName: 'Reminders',
+                androidChannelDescription: 'Appointment reminders with a custom sound',
+                sound: 'www/audio/reminder.mp3',
+                trigger: { in: 10, unit: 'second' }
+            });
+        }
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+androidChannelWithACustomSoundExample();
+```
+
+On Android 8 and newer, [`schedule()`](#schedule) creates the channel automatically if needed and sets its sound. The default importance is [`IMPORTANCE_DEFAULT`](#property-androidchannelimportance), so it does not need to be specified. Expect the notification in the notification drawer. For a heads-up banner, create a new channel with [`IMPORTANCE_HIGH`](#property-androidchannelimportance), subject to the user's settings. Each notification selects that channel using the same [`androidChannelId`](#property-androidchannelid). The [`sound`](#property-sound) on the notification also supports Android 7, which has no channels.
+
+If you already created this channel ID with another sound (or without sound), changing the code will not replace its sound. Deleting the channel and recreating it with the same ID also restores its previous settings; see [Android: deleteNotificationChannel](https://developer.android.com/reference/android/app/NotificationManager#deleteNotificationChannel(java.lang.String)). During development, test with a new channel ID. In a released app, respect the user's channel settings; users can change the sound or disable the channel in Android settings. App notification permission alone does not guarantee that the channel is audible: channel settings, silent mode, volume, and Do Not Disturb can affect it.
+
+Separate [`createChannel()`](#createchannel) calls are useful when preparing categories before posting notifications. See [sound](#property-sound) for other supported sound sources.
+
+### Channel Groups
+
+Channel groups organize channels in Android's notification settings, for example by account or household. They are different from [notification grouping](#grouping), which bundles posted notifications in the notification drawer. The plugin does not create a default group; channels remain ungrouped unless you assign one.
+
+Create a group first, then pass its ID as [`androidChannelGroupId`](#channel-groups) when creating a channel or scheduling a notification. Await group creation so the group exists before scheduling the notification:
+
+```js
+async function channelGroupsExample() {
+    try {
+        if (cordova.platformId === 'android') {
+            const supported = await LocalNotifications.createChannelGroup({
+                id: 'household',
+                name: 'Household',
+                description: 'Reminders for this household'
+            });
+            if (!supported) return; // Channel groups require Android 8 or newer.
+
+            await LocalNotifications.schedule({
+                id: 50,
+                title: 'Collection reminder',
+                text: 'Put out the recycling bin tonight.',
+                androidChannelId: 'recycling',
+                androidChannelName: 'Recycling',
+                androidChannelGroupId: 'household',
+                trigger: { in: 30, unit: 'minute' }
+            });
+        }
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+channelGroupsExample();
+```
+
+The group must already exist when using [`androidChannelGroupId`](#channel-groups). On Android 7 this property is ignored because channels and channel groups are unsupported. On iOS, omit Android-specific options.
+
+An existing ungrouped channel can be assigned to a group without resetting its sound or importance. Once a channel belongs to a group, Android does not allow moving it to another group; reusing its ID with another [`androidChannelGroupId`](#channel-groups) leaves the original group unchanged.
+
+Groups are available from Android 8 (API 26). Android 9 (API 28) adds group descriptions and the ability to block an entire group. On Android 8, group queries return `description: null` and `blocked: false`. On Android 9 and newer, [getChannel](#getchannel) includes the actual group blocking status in `groupBlocked`.
+
+Use [getChannelGroup](#getchannelgroup) to inspect a group, or [deleteChannelGroup](#deletechannelgroup) to delete it. Deleting a group also deletes every channel in it, affecting notifications that use those channels. Do not use deletion as a way to bypass the user's notification settings. Pending notification schedules are not canceled by this method; cancel or update them separately if needed.
+
+See [Android: Create and Manage Notification Channels](https://developer.android.com/develop/ui/views/notifications/channels) for the platform behavior.
+
+
+### Default Channel
+If no channel is specified, the plugin uses these default channel settings:
+
+```js
+const defaultChannel = {
     androidChannelId: "default_channel",
     androidChannelName: "Default channel",
     androidChannelImportance: "IMPORTANCE_DEFAULT"
 }
 ```
 
-You can change the defaults by calling [setDefaults](#setdefaults) or you can overwrite them, when scheduling a notification or [creating a channel](#createchannel).
+Use [setDefaults](#setdefaults) to select defaults for future calls, or pass channel properties when scheduling a notification or [creating a channel](#createchannel). These values configure a new channel; they do not reset an existing channel.
 
 The default channel id was changed in version 1.1.0 from `default-channel-id` to `default_channel`.
 
-### Create channel by posting a notification
+### Create Channel by Posting a Notification
 A channel can be created directly when posting a notification:
 
-```javascript
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'My first notification',
-    androidChannelId: "my_channel_01",
-    androidChannelName: "My Channel Name"
-});
+```js
+async function createChannelByPostingANotificationExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'My first notification',
+            androidChannelId: "my_channel_01",
+            androidChannelName: "My Channel Name"
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+createChannelByPostingANotificationExample();
 ```
 
 If you omit some channel properties the [default channel properties](#default-channel) will be used.
 
-## Android: Schedule exact alarms
+## Android: Schedule Exact Alarms
 Since Android 12 notifications will be scheduled inexact by default. On Android 12 (API level 31) and higher, the system invokes the alarm within one hour of the supplied trigger time, unless any battery-saving restrictions are in effect such as battery saver or Doze. Most apps can schedule tasks and events using inexact alarms to complete several common use cases. If your app's core functionality depends on a precisely-timed alarm — such as for an alarm clock app or a calendar app — then it's OK to use an exact alarm instead.
 
 See [Android documentation](https://developer.android.com/develop/background-work/services/alarms/schedule) for more information.
 
 You have two options, to schedule exact alarms.
 
-### Exact alarms: User grants permission
+### Exact Alarms: User Grants Permission
 You must add the [SCHEDULE_EXACT_ALARM](https://developer.android.com/reference/android/Manifest.permission#SCHEDULE_EXACT_ALARM) permission to `AndroidManifest.xml`. You can do this with your `config.xml`.
 
 First add the Android xml namespace to your `widget` tag:
 
 ```xml
 <widget ... xmlns:android="http://schemas.android.com/apk/res/android">
-````
+```
 
 Then add the following [config-file](https://cordova.apache.org/docs/en/12.x/plugin_ref/spec.html#config-file) declaration to your `config.xml`:
 
@@ -677,12 +1111,12 @@ This tells Android that your app wants to have the permission to schedule exact 
 
 |      |      |
 | :--- | :--- |
-| <img width="320" src="images/android-alarms-and-reminders-in-app-settings.png" /> | After declaring `SCHEDULE_EXACT_ALARM` as permission, your app have a new entry in the app settings called `Alarms & reminders`, where the user can enable/disable exact alarms. |
-| <img width="320" src="images/android-alarms-and-reminders-setting.png" /> | Clicking on this entry will open the setting to enable/disable exact alarms. This screen will also been shown if you call [openAlarmSettings](#openalarmsettings) |
+| <img width="320" src="images/android-alarms-and-reminders-in-app-settings.png"  alt="Alarms and reminders entry in Android app settings" /> | After declaring `SCHEDULE_EXACT_ALARM` as permission, your app have a new entry in the app settings called `Alarms & reminders`, where the user can enable/disable exact alarms. |
+| <img width="320" src="images/android-alarms-and-reminders-setting.png"  alt="Android exact-alarm permission setting" /> | Clicking on this entry will open the setting to enable/disable exact alarms. This screen will also been shown if you call [openAlarmSettings](#openalarmsettings) |
 
-On Android 12 `SCHEDULE_EXACT_ALARM` is pre-granted. On Android 13 and newer the user has to permit this in the "Alarms & Reminders" setting, which you can open by [openAlarmSettings](#openalarmsettings). You can use the [resume](https://cordova.apache.org/docs/en/12.x/cordova/events/events.html#resume) event of Cordova to check if exact alarms are permitted by [canScheduleExactAlarms](#canscheduleexactalarms). If you have already posted inexact alarms, before the user granted the exact alarm permission, inexact alarms will be automatically rescheduled by this plugin as exact alarms. The downside is, when the user revokes the exact alarm permission, your app will be killed and all exact alarms will be canceled without rescheduling them as inexact alarms. You have to reschedule them the next time the user starts your app. You can read everything about it in the [Android documentation](https://developer.android.com/about/versions/14/changes/schedule-exact-alarms).
+Starting with Android 14, `SCHEDULE_EXACT_ALARM` is denied by default for most newly installed apps targeting Android 13 (API 33) or newer. Exemptions and upgrade history can affect the initial status, so always read the current value with [canScheduleExactAlarms](#canscheduleexactalarms). If permission is needed, explain why and offer [openAlarmSettings](#openalarmsettings) to open "Alarms & reminders". You can use the [resume](https://cordova.apache.org/docs/en/12.x/cordova/events/events.html#resume) event of Cordova to check if exact alarms are permitted by [canScheduleExactAlarms](#canscheduleexactalarms). If you have already posted inexact alarms, before the user granted the exact alarm permission, inexact alarms will be automatically rescheduled by this plugin as exact alarms. The downside is, when the user revokes the exact alarm permission, your app will be killed and all exact alarms will be canceled without rescheduling them as inexact alarms. You have to reschedule them the next time the user starts your app. You can read everything about it in the [Android documentation](https://developer.android.com/about/versions/14/changes/schedule-exact-alarms).
 
-### Exact alarms: Define your app as a Calender or Alarm Clock app
+### Exact Alarms: Define Your App as a Calendar or Alarm Clock App
 This is a very special case you should think about. When you declare your app as a calendar or alarm clock app, the app have to fullfill the requirements and must be approved by Google in the Play Store. Google could remove the app from the store if the app is found to be misusing the permission.
 
 Calendar or alarm clock apps need to send calendar reminders, wake-up alarms, or alerts when the app is no longer running. These apps can request the [USE_EXACT_ALARM](https://developer.android.com/reference/android/Manifest.permission#USE_EXACT_ALARM) permission. The `USE_EXACT_ALARM` permission will be granted on install, and apps holding this permission will be able to schedule exact alarms just like apps with the `SCHEDULE_EXACT_ALARM` permission. The advantage is, that this permission can't be revoked by the user.
@@ -693,7 +1127,7 @@ First add the Android xml namespace to your `widget` tag:
 
 ```xml
 <widget ... xmlns:android="http://schemas.android.com/apk/res/android">
-````
+```
 
 Then add the following [config-file](https://cordova.apache.org/docs/en/12.x/plugin_ref/spec.html#config-file) declaration to your `config.xml`:
 
@@ -704,63 +1138,71 @@ Then add the following [config-file](https://cordova.apache.org/docs/en/12.x/plu
 </config-file>
 ```
 
-The permission `SCHEDULE_EXACT_ALARM` must be decared to be backward compatible with Android 12. The is why the permission is limited by `android:maxSdkVersion="32"`, see [StackOverflow](https://stackoverflow.com/questions/73972021/android-permission-schedule-exact-alarm-required-with-use-exact-alarm-for-alarm) or the documentation of [USE_EXACT_ALARM](https://developer.android.com/reference/android/Manifest.permission#USE_EXACT_ALARM).
+The permission `SCHEDULE_EXACT_ALARM` must be declared to be backward compatible with Android 12. This is why the permission is limited by `android:maxSdkVersion="32"`, see [StackOverflow](https://stackoverflow.com/questions/73972021/android-permission-schedule-exact-alarm-required-with-use-exact-alarm-for-alarm) or the documentation of [USE_EXACT_ALARM](https://developer.android.com/reference/android/Manifest.permission#USE_EXACT_ALARM).
 
 The permission `USE_EXACT_ALARM` exists since Android 13 and will be used from then on.
 
 ## Events
 
-The following events are supported: `add`, `trigger`, `click`, `clear`, `cancel`, `update`, `clearall` and `cancelall`. Clicks on actions will trigger an event for the action id.
+The following events are supported: `add`, [`trigger`](#triggers), `click`, [`clear`](#methods), [`cancel`](#methods), [`update`](#methods), `clearall` and `cancelall`. Clicks on actions will trigger an event for the action id.
 
-### Subscribe to an event
+### Subscribe to an Event
 
 ```js
-cordova.plugins.notification.local.on('click', (notification, event) => {
+LocalNotifications.on('click', (notification, event) => {
     // A notification was clicked
 });
 ```
 
-### Subscribe to an action event
+### Subscribe to an Action Event
 
 If you want to listen when an action was clicked or an input was made, you have to subscribe to the action id:
 
 Example:
 
 ```js
-// Define an action group with the action ids 'YES_ACTION' and 'NO_ACTION'
-cordova.plugins.notification.local.addActions('YES_NO_CATEGORY', [
-    {
-        id: 'YES_ACTION',
-        title: 'Yes'
-    },
-    {
-        id: 'NO_ACTION',
-        title: 'No'
-    }
-]);
+async function subscribeToAnActionEventExample() {
+    try {
+        // Define an action group with the action ids 'YES_ACTION' and 'NO_ACTION'
+        await LocalNotifications.addActions('YES_NO_CATEGORY', [
+            {
+                id: 'YES_ACTION',
+                title: 'Yes'
+            },
+            {
+                id: 'NO_ACTION',
+                title: 'No'
+            }
+        ]);
 
-// Subscribe to the action click event for 'YES_ACTION'
-cordova.plugins.notification.local.on('YES_ACTION', (notification, event) => {
-    // yes action was clicked
-});
+        // Subscribe to the action click event for 'YES_ACTION'
+        LocalNotifications.on('YES_ACTION', (notification, event) => {
+            // yes action was clicked
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+subscribeToAnActionEventExample();
 ```
 
 __Note:__
 A click on an action will **not** open the app by default. In Android, the event will be hold back in a background process of the app to wait for the next time the app starts, but could be lost, if the system kills the app background process. To avoid this, define the action with property `launch: true`.
 
-#### Content of `event` parameter
+#### Content of `event` Parameter
 
 The `event` parameter of the event callback can contain the following properties:
 
 | Property     | Type         | Android | iOS | Description |
 | :----------- | :----------- | :------ | :-- | :---------- |
-| event        | String       | x       | x   | Contains the event name like `click`, `clear` or the action id, if an action was clicked. |
+| event        | String       | x       | x   | Contains the event name like `click`, [`clear`](#methods) or the action id, if an action was clicked. |
 | foreground   | Boolean      | x       | x   | If the app was in foreground, when the event was fired. |
 | queued       | Boolean      | x       | x   | If the event was hold, because `deviceready` was not yet fired. |
 | notification | int          | x       | x   | Notification id |
 | text         | String       | x       | x   | Contains the input data of a user made to an input action. |
 
-### Unsubscribe from an event
+### Unsubscribe From an Event
 
 To unsubscribe from an event, you have to use the same callback you used for subscribing to the event.
 
@@ -772,18 +1214,18 @@ const clickEventCallback = (notification, event) => {
 };
 
 // Register to the click event with the given callback
-cordova.plugins.notification.local.on('click', clickEventCallback);
+LocalNotifications.on('click', clickEventCallback);
 
 // Unregister from the click event
-cordova.plugins.notification.local.un('click', clickEventCallback);
+LocalNotifications.un('click', clickEventCallback);
 ```
 
-### Fire manually
+### Fire Manually
 
 Not an official interface, however its possible to manually fire events.
 
 ```js
-cordova.plugins.notification.local.core.fireEvent(event, args);
+LocalNotifications.fireEvent(event, ...args);
 ```
 
 ## Launch Details
@@ -792,7 +1234,7 @@ Check the `launchDetails` to find out if the app was launched by clicking on a n
 
 ```js
 document.addEventListener('deviceready', function () {
-    console.log(cordova.plugins.notification.local.launchDetails);
+    console.log(LocalNotifications.launchDetails);
 }, false);
 ```
 
@@ -801,90 +1243,644 @@ It might be possible that the underlying framework like __Ionic__ is not compati
 Therefore its possible to fire the queued events manually by defining a global variable.
 
 ```js
-window.skipLocalNotificationReady = true
+window.skipLocalNotificationReady = true;
 ```
 
 Once the app and Ionic is ready, you can fire the queued events manually.
 
 ```js
-cordova.plugins.notification.local.fireQueuedEvents();
+LocalNotifications.fireQueuedEvents();
 ```
 
 ## Methods
 
-All methods work asynchronous and accept callback methods.
+Most methods that communicate with the native platform are asynchronous. Use `await` to receive their results or wait for an operation to complete. The examples run after `deviceready`; each self-contained example catches rejected Promises.
 
-Note: This list has still to be documented.
-
-
-| Method                         | Android | iOS | Comment                   |
-| :------------------------------| :-------| :-- | :------------------------ |
-| addActions                     | x       | x   | Defines some actions in a group to re-use them. See [Actions](#actions). |
-| cancel                         | x       | x   |                           |
-| cancelAll                      | x       | x   |                           |
-| [canScheduleExactAlarms](#canscheduleexactalarms) | x       | -   | Checks if exact alarms are permitted. Since Android 13 inexact alarms are permitted by default. |
-| clear                          | x       | x   | On Android, it clears a already posted notification from the statusbar. |
-| clearAll                       | x       | x   |                           |
-| [createChannel](#createchannel) | x       | -   | Creates a channel for Android to post notifications on. |
-| [deleteChannel](#deletechannel) | x       | -   | Delete a channel by an id. |
-| fireQueuedEvents               | x       | x   | Fire queued events once the device is ready and all listeners are registered. This is done automatically, when `deviceready` is fired. Calls the Plugin with a `ready` action. |
-| get                            |         |     |                           |
-| getAll                         |         |     |                           |
-| getDefaults                    | x       | x   | Gets the default for notification properties. See [getDefaults](#getdefaults) |
-| getIds                         |         |     |                           |
-| getScheduled                   |         |     |                           |
-| getScheduledIds                |         |     |                           |
-| getTriggered                   |         |     |                           |
-| getTriggeredIds                |         |     |                           |
-| getType                        |         |     |                           |
-| [getUnusedAppRestrictionsStatus](#getUnusedAppRestrictionsStatus) | x       | -   | Gets the status of the unused app restrictions status |
-| hasActions                     | x       | x   | Checks if an action group exists by id like `hasActions('YES_NO_CATEGORY', (hasActions) => {}, this)`                       |
-| [hasPermission](#hasPermission) | x       | x   | Checks if the app has permission to post notifications. |
-| [iOSClearBadge](#iosclearbadge) | -       | x   | Clears the badge          |
-| isPresent                      |         |     |                           |
-| isScheduled                    |         |     |                           |
-| isTriggered                    |         |     |                           |
-| on                             | x       | x   | Listen to an [Event](#events) |
-| [openAlarmSettings](#openalarmsettings) | x       | -   | Supported since Android 12. Opens the "Alarms & Reminders"-settings, where the user can manually enable exact alarms. |
-| [openManageUnusedAppRestrictions](#openManageUnusedAppRestrictions) | x       | -   | Opens the unused app restriction settings directly in the app. |
-| [openNotificationSettings](#opennotificationsettings) | x       | (x) | Opens the notifications settings since Android 8. On iOS it opens the app settings. |
-| removeActions                  |  x      | x   | Removes actions by a group id like `removeActions('YES_NO_CATEGORY', () => {}, this)` which were previously created by `addActions` |
-| [requestPermission](#requestpermission) | x       | x   | Request permission to post notifications. This is called automatically when scheduling notifications. |
-| schedule                       | x       | x    | Schedules a single notification or multiple notifications. Accepts an object or an Array. |
-| [setDefaults](#setdefaults)    | x       | x   | Overwrites default values of notifications. Gets the default for notification properties. |
-| un                             | x       | x   | Unlisten to an [Event](#events) |
-| update                         | x       | x  | Updates a single notification or multiple notifications. The notification id has to be set to update a notification. Accepts an obect or an Array. |
-
-### canScheduleExactAlarms
-<img src="images/android-icon.svg" width="16"> Android only
-
-Checks if the user has enabled the "Alarms & Reminders"-setting. If not, the notificiatons will be scheduled inexact, which is still ok and will only be delayed by some minutes.
-- On Android 11 and older, this method will always return `true` in the `successCallback`.
-- On Android 12 the permission is granted by default
-- On Android 13 and newer, the permission is not granted by default and have to be explicitly enabled by the user.
-
-### createChannel
-<img src="images/android-icon.svg" width="16"> Android only
-
-Creates a channel, if it not already exists. A channel is not changeable, after it is created. This is a restriction by Android.
-If a notification does not specify a [androidChannelId](#property-androidchannelid) a [default channel](#default-channel) will be used.
-
-For setting the channel, use [androidChannelId](#property-androidchannelid) when scheduling a notification.
-
-Overview of all properties for a channel:
+[`getDefaults()`](#getdefaults) returns a value synchronously. [`setDefaults()`](#setdefaults), [`on()`](#methods), and [`un()`](#methods) are synchronous JavaScript operations.
 
 ```js
-cordova.plugins.notification.local.createChannel({
-    androidChannelId: "my_channel_01", // string, to separate something in the id, use "_" instead of "-"
-    androidChannelName: "My Channel Name", // string, defaults to "Default Channel"
-    androidChannelDescription: "Description of channel", // string (optional)
-    androidChannelImportance: "IMPORTANCE_DEFAULT", // string (optional)
-    androidChannelEnableLights: true, // boolean (optional), default is false
-    androidChannelEnableVibration: true, // boolean (optional), default is false
-    sound: 'www/audio/ring.mp3', // string (optional)
-    androidChannelSoundUsage: 5 // int (optional), default is USAGE_NOTIFICATION
-  }, successCallback, this)
+async function methodsExample() {
+    try {
+        const pending = await LocalNotifications.getScheduled();
+        console.log('Pending notifications:', pending);
+
+        await LocalNotifications.cancel(10);
+        console.log('Notification 10 canceled.');
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+methodsExample();
 ```
+
+Asynchronous methods return a Promise. Use `await` inside an `async` function and handle failures with `try` / `catch`:
+
+```js
+async function methodsExample2() {
+    try {
+        if (!await LocalNotifications.requestPermission()) {
+            console.log('Notification permission was denied.');
+            return;
+        }
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'Appointment reminder',
+            text: 'Your appointment starts soon.',
+            trigger: { in: 10, unit: 'minute' }
+        });
+    } catch (error) {
+        console.error('Could not schedule the reminder:', error);
+    }
+}
+
+methodsExample2();
+```
+
+The Promise resolves with the operation result. Native failures and JavaScript validation errors reject it. Permission denial (`false`) and missing channels (`null`) are normal fulfilled results. `get()` without arguments returns all notifications. For scheduling options, use `schedule(options, { skipPermission: true })` or `update(options, { skipPermission: true })`.
+
+Synchronous methods such as [`getDefaults()`](#getdefaults) and [`setDefaults()`](#setdefaults), and event registration through `on()` / `un()`, keep their existing behavior.
+
+Native scheduling failures reject the Promise. A batch stops at its first failed request; earlier successful operations are not rolled back. On Android, failures can include invalid channel/group or alarm settings, denied alarm or sound access, or system limits (commonly 500 alarms per app, depending on the device). A blocked channel is a normal system setting and is not itself a scheduling exception. On iOS, scheduling and updating wait for the native completion handlers, and authorization errors also reject the Promise.
+
+In the table, **pending** means scheduled for future delivery; **delivered** means already posted by the system. `x` indicates platform support and `—` means the method is platform-specific.
+
+| Method | Android | iOS | Description |
+| :----- | :------ | :-- | :---------- |
+| [addActions](#addactions) | x | x | Register a reusable action group. See [Actions](#actions). |
+| [cancel](#cancel) | x | x | Remove notifications and cancel their pending delivery. Accepts an ID or array of IDs. |
+| [cancelAll](#cancelall) | x | x | Remove all notifications and cancel all pending delivery. |
+| [canScheduleExactAlarms](#canscheduleexactalarms) | x | — | Check whether exact alarms are permitted. |
+| [clear](#clear) | x | x | Dismiss delivered notifications without canceling pending delivery. Accepts an ID or array of IDs. |
+| [clearAll](#clearall) | x | x | Dismiss all delivered notifications without canceling pending delivery. |
+| [createChannel](#createchannel) | x | — | Create an Android notification channel. |
+| [createChannelGroup](#createchannelgroup) | x | — | Create or update an Android notification channel group. |
+| [getChannelGroup](#getchannelgroup) | x | — | Read a channel group and its channel IDs. |
+| [deleteChannelGroup](#deletechannelgroup) | x | — | Delete a group and all of its channels. |
+| [getChannel](#getchannel) | x | — | Read current Android channel settings without creating or changing the channel. |
+| [deleteChannel](#deletechannel) | x | — | Delete an Android channel by ID. |
+| [fireEvent](#fireevent) | x | x | Invoke JavaScript event listeners synchronously; does not post a notification. |
+| [getKey](#getkey) | x | x | Find the first matching key in a JavaScript object; utility method. |
+| [fireQueuedEvents](#firequeuedevents) | x | x | Deliver queued events after listeners are registered. Normally called automatically; see [Launch Details](#launch-details). |
+| [get](#get) | x | x | Retrieve one notification by ID, or an array of notifications by an array of IDs. |
+| [getAll](#getall) | x | x | Retrieve all pending and delivered notifications. |
+| [getDefaults](#getdefaults) | x | x | Return current property defaults synchronously. |
+| [getIds](#getids) | x | x | Retrieve the IDs of all pending and delivered notifications. |
+| [getScheduled](#getscheduled) | x | x | Retrieve pending notifications. |
+| [getScheduledIds](#getscheduledids) | x | x | Retrieve the IDs of pending notifications. |
+| [getTriggered](#gettriggered) | x | x | Retrieve delivered notifications. |
+| [getTriggeredIds](#gettriggeredids) | x | x | Retrieve the IDs of delivered notifications. |
+| [getType](#gettype) | x | x | Retrieve the state of an ID: `scheduled`, `triggered`, or `unknown`. |
+| [getUnusedAppRestrictionsStatus](#getunusedapprestrictionsstatus) | x | — | Retrieve the Android unused-app restrictions status. |
+| [hasActions](#hasactions) | x | x | Check whether an action group is registered. |
+| [hasPermission](#haspermission) | x | x | Check notification permission without requesting it. |
+| [iOSClearBadge](#iosclearbadge) | — | x | Clear the app icon badge. |
+| [isPresent](#ispresent) | x | x | Check whether an ID belongs to a pending or delivered notification. |
+| [isScheduled](#isscheduled) | x | x | Check whether an ID belongs to a pending notification. |
+| [isTriggered](#istriggered) | x | x | Check whether an ID belongs to a delivered notification. |
+| [on](#on) | x | x | Register a listener for an [event](#events). |
+| [openAlarmSettings](#openalarmsettings) | x | — | Open the exact alarm settings on Android 12 and newer. |
+| [openManageUnusedAppRestrictions](#openmanageunusedapprestrictions) | x | — | Open the unused-app restriction settings. |
+| [openNotificationSettings](#opennotificationsettings) | x | x | Open notification settings on Android 8 and newer, or app settings on iOS. |
+| [removeActions](#removeactions) | x | x | Remove a registered action group by ID. |
+| [requestPermission](#requestpermission) | x | x | Request notification permission and return the current grant status. |
+| [schedule](#schedule) | x | x | Schedule one notification object or an array of notification objects. |
+| [setDefaults](#setdefaults) | x | x | Change property defaults synchronously for subsequent calls. |
+| [un](#un) | x | x | Unregister an [event](#events) listener. |
+| [update](#update) | x | x | Update existing notifications by ID. Accepts an object or array of objects. |
+
+### update
+
+`update(options, args)`.
+
+Update existing notifications by numeric ID. Accepts one object or an array; each object must contain `id`. Unknown IDs are ignored. Unspecified properties remain unchanged. The optional `args` supports `skipPermission` as described under [schedule](#schedule).
+
+On iOS, a one-time notification scheduled with `trigger.in` keeps its original delivery time when an update omits `trigger`. For example, if you schedule a notification for 30 minutes from now and edit its text 10 minutes later, it is still due in 20 minutes. The plugin stores the original delivery time in `relativeTriggerDate` in the native notification’s `userInfo` for this case. This field is internal to the iOS plugin. Apps configure delivery through `trigger`, and the plugin omits the internal field from notification options returned to JavaScript. Supplying a new `trigger` replaces the previous schedule on iOS.
+
+On Android, this merges stored options and refreshes a currently displayed notification; changing `trigger` does not recalculate an already scheduled alarm. To change delivery time consistently across platforms, call [schedule](#schedule) with the same ID and the complete new options instead.
+
+Resolves to the current app-level notification permission status. Permission denial is `false`; native failures reject the Promise. On iOS, completion waits for native update requests.
+
+```js
+async function updateExample() {
+    try {
+        await LocalNotifications.update({ id: 1, title: 'Updated reminder', text: 'The appointment time has changed.' });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+updateExample();
+```
+
+### clear
+
+`clear(ids)`.
+
+Dismiss currently displayed notifications by numeric ID or an array of IDs. Future occurrences of recurring notifications remain scheduled. Unknown IDs are ignored.
+
+Use this method for displayed notifications. On Android, clearing a final occurrence removes its saved data even if its ID is only pending; this can prevent later delivery without explicitly canceling the alarm. Use [cancel](#cancel) to manage pending notifications.
+
+Resolves without a result value after the native operation completes. Native failures reject the Promise.
+
+```js
+async function clearExample() {
+    try {
+        const displayedIds = await LocalNotifications.getTriggeredIds();
+        await LocalNotifications.clear(displayedIds);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+clearExample();
+```
+
+### clearAll
+
+`clearAll()`.
+
+Dismiss all displayed notifications without canceling their future alarms or repetitions. Use [cancelAll](#cancelall) to remove both pending and displayed notifications.
+
+Resolves without a result value after the native operation completes. Native failures reject the Promise.
+
+```js
+async function clearAllExample() {
+    try {
+        await LocalNotifications.clearAll();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+clearAllExample();
+```
+
+### cancel
+
+`cancel(ids)`.
+
+Cancel pending delivery and dismiss displayed notifications for a numeric ID or an array of IDs. Stored notification data is removed. Unknown IDs are ignored.
+
+Resolves without a result value after the native operation completes. Native failures reject the Promise.
+
+```js
+async function cancelExample() {
+    try {
+        await LocalNotifications.cancel([1, 2]);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+cancelExample();
+```
+
+### cancelAll
+
+`cancelAll()`.
+
+Cancel all pending notifications and dismiss all displayed notifications managed by the plugin. On iOS this also clears the app icon badge.
+
+Resolves without a result value after the native operation completes. Native failures reject the Promise.
+
+```js
+async function cancelAllExample() {
+    try {
+        await LocalNotifications.cancelAll();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+cancelAllExample();
+```
+
+### get
+
+`get(id), get(ids), or get()`.
+
+Read notification options. A numeric ID returns a single options object; an array returns the matching options objects, omitting missing IDs. Without arguments, the Promise returns all notifications. An explicit empty array returns an empty selection.
+
+A missing single ID returns no options object (Android: no result value; iOS: `null`). Check the result before reading its properties. Native failures reject the Promise.
+
+```js
+async function getExample() {
+    try {
+        const notification = await LocalNotifications.get(1);
+        if (notification != null) console.log(notification.title);
+        const selected = await LocalNotifications.get([1, 2]);
+        const all = await LocalNotifications.get();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getExample();
+```
+
+### getAll
+
+`getAll()`.
+
+Read all pending and displayed notifications as an array of saved options objects. Returns an empty array when none match. These are plugin notification records, not arbitrary notifications posted by other apps.
+
+Native failures reject the Promise.
+
+```js
+async function getAllExample() {
+    try {
+        const notifications = await LocalNotifications.getAll();
+        console.log(notifications);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getAllExample();
+```
+
+### getScheduled
+
+`getScheduled()`.
+
+Read pending notifications as an array of saved options objects. Returns an empty array when none match. These are plugin notification records, not arbitrary notifications posted by other apps. On Android, a stored record that is not currently displayed is classified as scheduled; this is not proof that an alarm is still pending or will be delivered.
+
+Native failures reject the Promise.
+
+```js
+async function getScheduledExample() {
+    try {
+        const notifications = await LocalNotifications.getScheduled();
+        console.log(notifications);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getScheduledExample();
+```
+
+### getTriggered
+
+`getTriggered()`.
+
+Read currently displayed notifications as an array of saved options objects. Returns an empty array when none match. These are plugin notification records, not arbitrary notifications posted by other apps.
+
+Native failures reject the Promise.
+
+```js
+async function getTriggeredExample() {
+    try {
+        const notifications = await LocalNotifications.getTriggered();
+        console.log(notifications);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getTriggeredExample();
+```
+
+### getIds
+
+`getIds()`.
+
+Read the numeric IDs of all pending and displayed notifications. Resolves to an array of numbers, or `[]` when none match. See [getScheduled](#getscheduled) for Android state-classification details.
+
+```js
+async function getIdsExample() {
+    try {
+        const ids = await LocalNotifications.getIds();
+        console.log(ids);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getIdsExample();
+```
+
+### getScheduledIds
+
+`getScheduledIds()`.
+
+Read the numeric IDs of pending notifications. Resolves to an array of numbers, or `[]` when none match. See [getScheduled](#getscheduled) for Android state-classification details.
+
+```js
+async function getScheduledIdsExample() {
+    try {
+        const ids = await LocalNotifications.getScheduledIds();
+        console.log(ids);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getScheduledIdsExample();
+```
+
+### getTriggeredIds
+
+`getTriggeredIds()`.
+
+Read the numeric IDs of currently displayed notifications. Resolves to an array of numbers, or `[]` when none match. See [getScheduled](#getscheduled) for Android state-classification details.
+
+```js
+async function getTriggeredIdsExample() {
+    try {
+        const ids = await LocalNotifications.getTriggeredIds();
+        console.log(ids);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getTriggeredIdsExample();
+```
+
+### getType
+
+`getType(id)`.
+
+Read the plugin state of a numeric notification ID. Resolves to `scheduled`, `triggered` (currently displayed), or `unknown` (not found). A missing ID is a normal result, not an error. See [getScheduled](#getscheduled) for Android state-classification details.
+
+```js
+async function getTypeExample() {
+    try {
+        const type = await LocalNotifications.getType(1);
+        console.log(type);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getTypeExample();
+```
+
+### isPresent
+
+`isPresent(id)`.
+
+Check whether a numeric notification ID is known as pending or displayed. Resolves to a boolean; missing IDs return `false`. This checks notification state, not app permission or channel settings.
+
+```js
+async function isPresentExample() {
+    try {
+        const result = await LocalNotifications.isPresent(1);
+        console.log(result);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+isPresentExample();
+```
+
+### isScheduled
+
+`isScheduled(id)`.
+
+Check whether a numeric notification ID is classified as pending. Resolves to a boolean; missing IDs return `false`. This checks notification state, not app permission or channel settings.
+
+```js
+async function isScheduledExample() {
+    try {
+        const result = await LocalNotifications.isScheduled(1);
+        console.log(result);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+isScheduledExample();
+```
+
+### isTriggered
+
+`isTriggered(id)`.
+
+Check whether a numeric notification ID is currently displayed. Resolves to a boolean; missing IDs return `false`. This checks notification state, not app permission or channel settings.
+
+```js
+async function isTriggeredExample() {
+    try {
+        const result = await LocalNotifications.isTriggered(1);
+        console.log(result);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+isTriggeredExample();
+```
+
+### hasType
+
+`hasType(id, type)`.
+
+Compare a numeric notification ID's state with `scheduled`, `triggered`, or `unknown`. Resolves to a boolean. Unlike [isPresent](#ispresent), `hasType(id, 'unknown')` returns `true` for a missing ID.
+
+```js
+async function hasTypeExample() {
+    try {
+        const missing = await LocalNotifications.hasType(1, 'unknown');
+        console.log('Notification is unknown:', missing);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+hasTypeExample();
+```
+
+### addActions
+
+`addActions(actionsGroupId, actions)`.
+
+Register a reusable action group. `actionsGroupId` is a string; `actions` is an array of action definitions. Await registration before scheduling notifications that use the ID as their `actions` property. Action groups are distinct from Android channel groups. See [Actions](#actions) for platform-specific action properties.
+
+Resolves without a result value. Handle button presses with [on](#on).
+
+```js
+async function addActionsExample() {
+    try {
+        await LocalNotifications.addActions('reminder_actions', [
+            { id: 'OPEN_REMINDER', title: 'Open reminder' }
+        ]);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+addActionsExample();
+```
+
+### removeActions
+
+`removeActions(actionsGroupId)`.
+
+Remove a registered action group by its string ID. This does not cancel the notifications that refer to it. Use [cancel](#cancel) separately when those notifications should also be removed.
+
+Resolves without a result value.
+
+```js
+async function removeActionsExample() {
+    try {
+        await LocalNotifications.removeActions('reminder_actions');
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+removeActionsExample();
+```
+
+### hasActions
+
+`hasActions(actionsGroupId)`.
+
+Check whether an action group with the supplied string ID is registered. Resolves to `true` or `false`; this does not check whether a particular notification currently shows its buttons.
+
+```js
+async function hasActionsExample() {
+    try {
+        const registered = await LocalNotifications.hasActions('reminder_actions');
+        console.log('Action group registered:', registered);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+hasActionsExample();
+```
+
+### on
+
+`on(event, listener)`.
+
+Register a function for a plugin event. `event` is a string; `listener` receives the event arguments. Register listeners after `deviceready`. This method is synchronous and does not return a Promise. See [Events](#events) for event names and payloads.
+
+```js
+const handleClick = (notification, event) => {
+    console.log('Notification clicked:', notification.id, event);
+};
+LocalNotifications.on('click', handleClick);
+```
+
+### un
+
+`un(event, listener)`.
+
+Remove a listener using the same event name and function reference passed to [on](#on). An event with no listeners is ignored. This method is synchronous and does not return a Promise.
+
+```js
+const handleClick = (notification) => console.log(notification.id);
+LocalNotifications.on('click', handleClick);
+LocalNotifications.un('click', handleClick);
+```
+
+### fireEvent
+
+`fireEvent(event, ...args)`.
+
+Invoke registered JavaScript listeners synchronously with the supplied arguments. This does not post a system notification or trigger native notification actions. It is useful for testing event handlers. See [Fire Manually](#fire-manually).
+
+Returns no value and does not return a Promise.
+
+```js
+LocalNotifications.fireEvent('click', { id: 1, data: { appointmentId: 42 } }, { foreground: true });
+```
+
+### fireQueuedEvents
+
+`fireQueuedEvents()`.
+
+Ask the native plugin to deliver queued events after listeners have been registered. Normally the plugin calls this automatically at `deviceready`. Manual use requires the setup in [Launch Details](#launch-details), including `window.skipLocalNotificationReady` before initialization.
+
+Returns no value and does not return a Promise. Event listeners receive the queued events; this call does not wait for their delivery.
+
+```js
+LocalNotifications.fireQueuedEvents();
+```
+
+### getKey
+
+`getKey(object, value)`.
+
+JavaScript utility used by the plugin to find the first object key whose value strictly equals `value`. It does not access notifications or native settings. Applications normally do not need it.
+
+Returns a string, or `undefined` if no value matches. This method is synchronous.
+
+```js
+const name = LocalNotifications.getKey({ normal: 3, high: 4 }, 4);
+console.log(name); // 'high'
+```
+
+### schedule
+
+Schedule one notification object or an array of notification objects. See [Quick Start](#basics) and [Notification Examples](#notification-examples) for complete examples.
+
+`schedule(options, args)`. The `args` object is optional. A missing channel is created automatically using the supplied channel properties or the default channel settings.
+
+The Promise resolves with the permission status after native scheduling completes. A `true` result means app-level permission is granted. It can also be returned when all requested timestamps were skipped as expired. A `false` result means app-level notification permission was denied. Native errors and invalid option values reject the Promise. On Android, unknown string values for [`androidChannelImportance`](#property-androidchannelimportance) reject with `TypeError` before a native request is sent. For immediate delivery and past timestamps, see [Triggers](#triggers).
+
+### canScheduleExactAlarms
+<img src="images/android-icon.svg" width="16" alt="Android"> Android only
+
+Checks whether Android currently allows exact alarms. Without this permission, the plugin uses inexact scheduling; delivery may be delayed, depending on system and power-saving conditions.
+- On Android 11 and older, the Promise always resolves to `true`.
+- On Android 12 and newer, check the returned status rather than assuming a default. Android 14 denies this permission by default for most new installations targeting API 33 or newer; see [exact alarm permission](#exact-alarms-user-grants-permission).
+
+
+`canScheduleExactAlarms()`. Resolves to a boolean. This is separate from notification permission.
+
+```js
+async function canScheduleExactAlarmsExample() {
+    try {
+        const allowed = await LocalNotifications.canScheduleExactAlarms();
+        console.log('Exact alarms allowed:', allowed);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+canScheduleExactAlarmsExample();
+```
+
+### createChannel
+<img src="images/android-icon.svg" width="16" alt="Android"> Android only
+
+Creates an Android notification channel if it does not already exist. Reusing its ID does not reset its sound, vibration, or importance. See [Android channels](#android-channels).
+If a notification does not specify an [androidChannelId](#property-androidchannelid), the [default channel](#default-channel) is used.
+
+To post a notification to this channel, pass its [androidChannelId](#property-androidchannelid) to [`schedule()`](#schedule).
+
+Channel configuration example:
+
+```js
+async function createChannelExample() {
+    try {
+        await LocalNotifications.createChannel({
+            androidChannelId: "my_channel_01", // string, to separate something in the id, use "_" instead of "-"
+            androidChannelName: "My Channel Name", // string, defaults to "Default Channel"
+            androidChannelDescription: "Description of channel", // string (optional)
+            androidChannelImportance: "IMPORTANCE_DEFAULT", // string (optional)
+            androidChannelEnableLights: true, // boolean (optional), default is false
+            androidChannelEnableVibration: true, // boolean (optional), default is false
+            sound: 'www/audio/ring.mp3', // string (optional)
+            androidChannelSoundUsage: 5 // int (optional), default is USAGE_NOTIFICATION
+        });
+        console.log('Channel creation completed.');
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+createChannelExample();
+```
+
+Await the returned Promise when the next operation depends on channel creation having completed. You do not need a separate [`createChannel()`](#createchannel) call when scheduling: [`schedule()`](#schedule) creates the selected channel automatically if needed, as shown in the [combined platform example](#one-notification-with-platform-specific-options).
 
 Property documentation:
 - [androidChannelId](#property-androidchannelid)
@@ -894,18 +1890,165 @@ Property documentation:
 - [sound](#property-sound)
 - [androidChannelSoundUsage](#property-androidchannelsoundusage)
 
-### deleteChannel
-<img src="images/android-icon.svg" width="16"> Android only
+### createChannelGroup
 
-Deletes a Android channel.
+Android 8 and newer. Creates a notification channel group or updates its name and description. Existing channels and the user's blocked setting are preserved.
+
+`createChannelGroup({ id, name, description })`.
+
+- `id` and `name` must be non-empty strings.
+- `description` is a string or `null`; it is supported on Android 9 and newer. Omitting it clears the description when updating a group.
+- The Promise resolves to `true` on Android 8 and newer, or `false` on Android 7 and iOS.
+
+See [Channel Groups](#channel-groups) for a complete example. Native failures reject the Promise.
+
+
+
+
+
+```js
+async function createChannelGroupExample() {
+    try {
+        const supported = await LocalNotifications.createChannelGroup({ id: 'household', name: 'Household' });
+        console.log('Channel groups supported:', supported);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+createChannelGroupExample();
+```
+
+### getChannelGroup
+
+Android 8 and newer. Reads a group's current settings without creating or changing it.
+
+```js
+async function getChannelGroupExample() {
+    try {
+        const group = await LocalNotifications.getChannelGroup('household');
+        if (group === null) return;
+        console.log('Group:', group.name);
+        console.log('Blocked:', group.blocked);
+        console.log('Channel IDs:', group.channelIds);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getChannelGroupExample();
+```
+
+`getChannelGroup(groupId)`. `groupId` must be a non-empty string. The Promise resolves to `null` for a missing or deleted group, on Android 7, or on iOS. Otherwise the Promise resolves to:
+
+| Field | Type | Meaning |
+| :---- | :--- | :------ |
+| `id` | string | Group ID. |
+| `name` | string | Current user-visible name. |
+| `description` | string or null | Group description; `null` on Android 8. |
+| `blocked` | boolean | Whether the user has blocked the group. Supported on Android 9 and newer; otherwise `false`. |
+| `channelIds` | string[] | IDs of the group's current, non-deleted channels. |
+
+Native failures reject the Promise. Group blocking is separate from app permission and individual channel blocking; [getChannel](#getchannel) provides their combined status in `enabled` as well as the individual fields.
+
+
+### deleteChannelGroup
+
+Android 8 and newer. **Deletes the group and all channels belonging to it.** This can remove their posted notifications. Pending notification schedules are not canceled; cancel or update them separately when removing a group your reminders use.
+
+```js
+async function deleteChannelGroupExample() {
+    try {
+        const supported = await LocalNotifications.deleteChannelGroup('household');
+        if (supported) console.log('Group and its channels deleted.');
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+deleteChannelGroupExample();
+```
+
+`deleteChannelGroup(groupId)`. `groupId` must be a non-empty string. Deleting an unknown group has no effect. The Promise resolves to `true` on Android 8 and newer, or `false` on Android 7 and iOS. Native failures reject the Promise.
+
+
+### getChannel
+
+Android 8 and newer. Reads the current system settings of a notification channel, including changes made by the user. This method does not create, restore, or modify a channel.
+
+```js
+async function getChannelExample() {
+    try {
+        const channel = await LocalNotifications.getChannel('appointment_reminders');
+        if (channel === null) {
+            // The channel does not exist yet, was deleted, or channels are unsupported.
+            // schedule() can create it when needed. This does not mean permission was denied.
+            return;
+        }
+
+        if (!channel.enabled) {
+            console.log('Notifications are disabled for the app, channel, or channel group.');
+        } else {
+            console.log('Channel importance:', channel.importance);
+            console.log('Configured sound:', channel.sound);
+        }
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getChannelExample();
+```
+
+`getChannel(channelId)`. `channelId` must be a non-empty string. Native failures reject the Promise.
+
+The Promise resolves to `null` when the channel does not exist (including a deleted channel), on Android 7, or on iOS. When channels are supported, a missing channel is different from an existing blocked channel. In particular, the default channel may not exist until a notification first creates it.
+
+For an existing channel, the Promise resolves to:
+
+| Field | Type | Meaning |
+| :---- | :--- | :------ |
+| `id` | string | Channel ID. |
+| `name` | string | Current user-visible channel name. |
+| `description` | string or null | Channel description. |
+| `importance` | number | Current Android importance: `0` = none, `1` = minimum, `2` = low, `3` = default, `4` = high, `5` = maximum. |
+| `enabled` | boolean | Combined status: `appNotificationsEnabled && !blocked && !groupBlocked`. `true` means none of these three settings blocks notifications; it does not guarantee sound or delivery. |
+| `blocked` | boolean | `true` when the channel importance is `IMPORTANCE_NONE` (`0`). This field does not include app-level or group-level blocking. |
+| `appNotificationsEnabled` | boolean | Current app-level notification status, also checked by [`hasPermission()`](#haspermission). |
+| `groupId` | string or null | Channel group ID, if assigned. |
+| `groupBlocked` | boolean | Whether the channel's group is blocked. Group blocking is available on Android 9 and newer; otherwise `false`. |
+| [`sound`](#property-sound) | string or null | Configured Android sound URI, or `null` if no sound is configured. This is a system URI, not the original plugin resource path. |
+| `vibration` | boolean | Whether vibration is enabled for the channel. |
+| `lights` | boolean | Whether notification lights are enabled for the channel. Device support varies. |
+| `showBadge` | boolean | Whether the channel allows notification badges. Launcher support varies. |
+
+These settings describe notification configuration, not a delivery guarantee. An unblocked channel may still be silent or delayed because of its importance, Do Not Disturb, device capabilities, or power-saving settings. Use [openNotificationSettings](#opennotificationsettings) to help the user review settings; the query does not bypass their choices.
+
+See [Android Channels](#android-channels), [NotificationChannel](https://developer.android.com/reference/android/app/NotificationChannel), and [NotificationManager.getNotificationChannel](https://developer.android.com/reference/android/app/NotificationManager#getNotificationChannel(java.lang.String)).
+
+
+
+### deleteChannel
+<img src="images/android-icon.svg" width="16" alt="Android"> Android only
+
+Deletes an Android notification channel by ID.
 
 Example:
 
-```javascript
-cordova.plugins.notification.local.deleteChannel("my_channel_id", successCallback, this)
+```js
+async function deleteChannelExample() {
+    try {
+        await LocalNotifications.deleteChannel('my_channel_id');
+        console.log('Channel deletion completed.');
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+deleteChannelExample();
 ```
 
-These will delete all associated notificiations for this channel. If you create a new channel with the same id, the deleted channel will be un-deleted with all of the same settings it had before it was deleted, see [NotificationManagerCompat.deleteNotificationChannel](https://developer.android.com/reference/androidx/core/app/NotificationManagerCompat#deleteNotificationChannel(java.lang.String))
+Deleting a channel also removes its associated notifications. If you create a new channel with the same id, the deleted channel will be un-deleted with all of the same settings it had before it was deleted, see [NotificationManagerCompat.deleteNotificationChannel](https://developer.android.com/reference/androidx/core/app/NotificationManagerCompat#deleteNotificationChannel(java.lang.String))
 
 ### getDefaults
 
@@ -914,7 +2057,7 @@ Returns the default values of all properties on each platform.
 Example:
 
 ```js
-cordova.plugins.notification.local.getDefaults();
+LocalNotifications.getDefaults();
 ```
 
 ### getUnusedAppRestrictionsStatus
@@ -923,19 +2066,26 @@ Returns the status of unused app restrictions also called [app hibernation](#app
 
 Sample:
 
-```javascript
-cordova.plugins.notification.local.getUnusedAppRestrictionsStatus(
-    (status) => {
-        // Shortcode for getting possibile status codes for status
-        const statusCodes = cordova.plugins.notification.local.androidUnusedAppRestrictionsStatusCodes;
+```js
+async function getUnusedAppRestrictionsStatusExample() {
+    try {
+        await LocalNotifications.getUnusedAppRestrictionsStatus(
+            (status) => {
+                // Shortcode for getting possibile status codes for status
+                const statusCodes = LocalNotifications.androidUnusedAppRestrictionsStatusCodes;
 
-        // app hibernation is active on Android 12 and later
-        if (status == statusCodes.API_31) {
+                // app hibernation is active on Android 12 and later
+                if (status == statusCodes.API_31) {
 
-        }
-    },
-    this
-);
+                }
+            }
+        );
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+getUnusedAppRestrictionsStatusExample();
 ```
 
 Possible status codes:
@@ -953,57 +2103,128 @@ Possible status codes:
 Checks if the app has permissions to post notifications.
 
 ```js
-cordova.plugins.notification.local.hasPermission(function (granted) { ... });
+async function hasPermissionExample() {
+    try {
+        const granted = await LocalNotifications.hasPermission();
+        console.log('App notification permission:', granted);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+hasPermissionExample();
 ```
 
 ### iOSClearBadge
 Clears the badge.
 
+
+`iOSClearBadge()`. iOS only. Resolves without a result value after clearing the badge; native failures reject the Promise.
+
+```js
+async function iOSClearBadgeExample() {
+    try {
+        await LocalNotifications.iOSClearBadge();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+iOSClearBadgeExample();
+```
+
 ### openAlarmSettings
-<img src="images/android-icon.svg" width="16"> Android only. Since Android 12 (SDK 31).
+<img src="images/android-icon.svg" width="16" alt="Android"> Android only. Since Android 12 (SDK 31).
 
 Opens the `Alarms & reminders` setting as an Activity when running on Android 12 (SDK 31) or later, where the user can enable exact alarms.
 
-<img width="240" src="images/android-alarms-and-reminders-setting.png" />
+<img width="240" src="images/android-alarms-and-reminders-setting.png"  alt="Android exact-alarm permission setting" />
 
 This is only available, if [SCHEDULE_EXACT_ALARM](#exact-alarms-user-grants-permission) is declared as permission in the `AndroidManifest.xml`.
 
-This method will not wait for the user to be returned back to the app. For this, the `resume`-event can be used. The callback will just return `OK`, after starting the activity.
+This method will not wait for the user to be returned back to the app. For this, the `resume`-event can be used. The Promise resolves after opening the settings; it does not wait for the user to return.
 - If the user grants permission, already inexact scheduled notifications will be rescheduled as exact alarms.
 - If exact alarms were already granted and the user revokes it, the app will be killed and all scheduled notifications will be canceled. The app have to schedule the notifications as inexact alarms again, when the app is opened the next time, see https://developer.android.com/develop/background-work/services/alarms/schedule#using-schedule-exact-permission.
-- On Android older then 12, it will just call the `successCallback`, without doing anything. 
+- On Android older than 12, the Promise resolves without opening settings.
+
+
+`openAlarmSettings()`. Opening settings does not imply permission was granted; recheck on `resume`.
+
+```js
+async function openAlarmSettingsExample() {
+    try {
+        await LocalNotifications.openAlarmSettings();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+openAlarmSettingsExample();
+```
 
 ### openManageUnusedAppRestrictions
 
-Opens the unused app restriction settings directly in your app. The `successCallback` will be called if the user returns to your app.
+Opens the unused app restriction settings directly in your app. The Promise resolves when the user returns to your app.
 
 Sample:
 
-```javascript
-cordova.plugins.notification.local.openManageUnusedAppRestrictions((result) => {
-    // User has returned from the settings
-}, this);
+```js
+async function openManageUnusedAppRestrictionsExample() {
+    try {
+        await LocalNotifications.openManageUnusedAppRestrictions();
+        // User has returned from the settings
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+openManageUnusedAppRestrictionsExample();
 ```
 
-You can check in the `successCallback` what the user selected, by calling [getUnusedAppRestrictionsStatus](#getunusedapprestrictionsstatus).
+After awaiting this method, check the current status with [getUnusedAppRestrictionsStatus](#getunusedapprestrictionsstatus).
 
 ### openNotificationSettings
 Opens the notifications settings of the app on Android 8 and newer. This method will not wait for the user to be returned back to the app. For this, the `resume`-event can be used.
-- On Android, the callback will just return "OK", after starting the activity.
+- On Android, the Promise resolves after opening the settings.
 - On Android older then 8, it opens the app details.
 - On iOS it's not possible to open the notification settings, it will open the app settings.
+
+
+`openNotificationSettings()`. Resolves after the request to open settings completes; it does not wait for the user to return or change a setting.
+
+```js
+async function openNotificationSettingsExample() {
+    try {
+        await LocalNotifications.openNotificationSettings();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+openNotificationSettingsExample();
+```
 
 ### requestPermission
 Request permission to post notifications. This is called automatically by the plugin when scheduling notifications, but you can also request it manually before scheduling notifications:
 
 ```js
-cordova.plugins.notification.local.requestPermission(function (granted) { ... });
+async function requestPermissionExample() {
+    try {
+        const granted = await LocalNotifications.requestPermission();
+        console.log('App notification permission:', granted);
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+requestPermissionExample();
 ```
 
-If this method is called, a dialog will be shown to the user to ask for the permission.
+The system may show a permission dialog, depending on the platform and the user's previous choice. The Promise resolves to `true` when permission is granted, or `false` when it is denied. Native errors reject the Promise.
 
-<img width="240" src="images/ios-request-permission.png">
-<img width="240" src="images/android-request-permission.png">
+| Android | iOS |
+| :------ | :-- |
+| <img width="240" src="images/android-request-permission.png" alt="Android notification permission dialog"> | <img width="240" src="images/ios-request-permission.png" alt="iOS notification permission dialog"> |
 
 The user can still allow/deny the permission through the system settings.
 
@@ -1011,25 +2232,38 @@ To check if permissions are granted, without calling this method, use [hasPermis
 
 ### setDefaults
 
-Changes default values of properties.
+Changes property defaults for subsequent notifications. Existing notifications and Android channel settings are not changed.
 
 Example:
 
 ```js
-cordova.plugins.notification.local.setDefaults({
+LocalNotifications.setDefaults({
     androidChannelId: "my_channel_01",
     title: "My default Title"
 });
 ```
 
-## Properties
+<a id="properties-1"></a>
+## Property Reference
 
-### Changed properties
-List of changed properties on newer plugin versions.
+Pass notification properties to [`schedule()`](#schedule) or [`update()`](#methods). Use [setDefaults](#setdefaults) to change defaults for subsequent calls.
 
-#### Changes since version `1.1.0`
+| Options | Where to look |
+| :------ | :------------ |
+| Shared by Android and iOS | [Common properties](#common-properties) |
+| Android only | [Android properties](#android-properties) |
+| iOS only | [iOS properties](#ios-properties) |
+| Detailed behavior and examples | [Available properties](#available-properties) |
+| Migration from older versions | [Changed properties](#changed-properties) |
 
-There were some properties renamed. You can still use the old ones, but you will get a deprecation warning in the log and they will be removed in future versions.
+For complete usage examples, see [Notification examples](#notification-examples).
+
+### Changed Properties
+Use this section when migrating code or examples written for older plugin versions.
+
+#### Changes Since Version `1.1.0`
+
+The following properties were renamed. Old names are still accepted with a deprecation warning, but may be removed in a future version. Use the new names in new code.
 
 | Old Property            | New Property                |
 | :---------------------- | :-------------------------- |
@@ -1052,8 +2286,8 @@ There were some properties renamed. You can still use the old ones, but you will
 | lockscreen              | androidLockscreen           |
 | mediaSession            | *Property was removed*      |
 | onlyAlertOnce           | androidOnlyAlertOnce        |
-| prio                    | Use `androidChannelImportance`, `androidAlarmType` and `androidAllowWhileIdle` instead. |
-| priority                | Use `androidChannelImportance`, `androidAlarmType` and `androidAllowWhileIdle` instead. |
+| prio                    | Use [`androidChannelImportance`](#property-androidchannelimportance), [`androidAlarmType`](#property-androidalarmtype) and [`androidAllowWhileIdle`](#property-androidallowwhileidle) instead. |
+| priority                | Use [`androidChannelImportance`](#property-androidchannelimportance), [`androidAlarmType`](#property-androidalarmtype) and [`androidAllowWhileIdle`](#property-androidallowwhileidle) instead. |
 | progressBar             | androidProgressBar          |
 | smallIcon               | androidSmallIcon            |
 | sticky                  | androidOngoing              |
@@ -1079,27 +2313,27 @@ to
 The property `androidProgressBar.enabled` is not supported anymore.
 Just set `androidProgressBar: null` to disable the progressbar.
 
-##### Changes on sound
-The property `sound` takes no longer additionally a boolean, now only a string, which points to a sound file.
+##### Changes on Sound
+The property [`sound`](#property-sound) takes no longer additionally a boolean, now only a string, which points to a sound file.
 - The value `sound: true` is replaced with `sound: 'default'`
 - The value `sound: false` is replaced with `sound: null`
 
-### Changes since version `1.1.1`
+### Changes Since Version `1.1.1`
 
-There were some properties renamed. You can still use the old ones, but you will get a deprecation warning in the log and they will be removed in future versions.
+The following properties were renamed. Old names are still accepted with a deprecation warning, but may be removed in a future version. Use the new names in new code.
 
 | Old Property            | New Property                  | Reason                  |
 | :---------------------- | :---------------------------- | ----------------------- |
 | vibrate                 | androidChannelEnableVibration | The vibration cannot be controlled on iOS. So this is a Android only property and can only be set on a channel. See [androidChannelEnableVibration](#property-androidchannelenablevibration)|
 
-### Common properties
+### Common Properties
 
 These properties can be used on all platforms, but some may behave differently on each platform.
 
 | Property               | Default           | Comment                   |
 | :----------------------| :-----------------|:--------------------------|
 | [actions](#actions)    | `[]`              | Actions of a notification |
-| [attachments](#property-attachments) | `[]`              | List of resources, to attach to the notification. |
+| [attachments](#property-attachments) | `[]`              | Files to attach to the notification. See the platform-specific formats and examples below. |
 | [badgeNumber](#property-badgenumber) | Android: `1`, iOS: `-1` | Sets the badge for the application. The behaviour differs on Android and iOS.  |
 | data                   | `null`            | Custom data for the notification. Can be used, when the notification is send back to the app, e.g. by clicking on it. |
 | [id](#property-id)     | `1`               | ID of a notification as number. |
@@ -1111,21 +2345,22 @@ These properties can be used on all platforms, but some may behave differently o
 | title                 | `""` (Sets the app name)               | Title of the notification. Has to be a String. If it is empty, the app name will be used. |
 | [trigger](#triggers)  | `{at: new Date(), type : "calendar"}`| Notifications may trigger depend on time or location (iOS only) |
 
-### Android properties
+### Android Properties
 
-These properties are only available on Android.
+These properties are only available on Android. On Android 8 and newer, `androidChannel*` settings configure the channel when it is first created; they do not override an existing channel. See [Android channels](#android-channels).
 
 | Property               | Default           | Comment                   |
 | :----------------------| :-----------------|:--------------------------|
 | [androidAlarmType](#property-androidalarmtype) | `RTC_WAKEUP` |              |
 | [androidAllowWhileIdle](#property-androidallowwhileidle) | `false` | Alarm will be allowed to execute even when the system is in low-power idle (a.k.a. doze) modes. |
-| androidAutoCancel      | `true`            | Make this notification automatically dismissed when the user touches it |
+| androidAutoCancel      | `true`            | Automatically dismiss the notification when the user taps it. |
 | androidChannelDescription | `null`            | Sets the `description` of a [notification channel](#notification-channels). |
-| [androidChannelEnableLights](#property-androidchannelenablelights) | `false` | Can be `true` or `false`and sets whether notifications posted to a [notification channel](#android-channels) should display notification lights, on devices that support that feature. |
+| [androidChannelEnableLights](#property-androidchannelenablelights) | `false` | Can be `true` or `false` and sets whether notifications posted to a [notification channel](#android-channels) should display notification lights, on devices that support that feature. |
 | [androidChannelEnableVibration](#property-androidchannelenablevibration) | `false`            | Enables the vibration of a channel. |
+| [androidChannelGroupId](#channel-groups) | `null` | Assign the channel to an existing channel group. Android 8 and newer. Create the group first with [`createChannelGroup()`](#createchannelgroup). This is separate from [`androidGroup`](#grouping), which groups posted notifications. |
 | [androidChannelId](#property-androidchannelid) | `default_channel` | Specifies the channel id to be posted on. |
 | androidChannelImportance | `IMPORTANCE_DEFAULT` | Sets the [importance](#property-androidchannelimportance) of a [notification channel](#notification-channels) |
-| androidChannelName     | `Default channel` | Set the `channelName` for the notification to be posted on. See [Android Notification Channels](#notification-channels) for more information. |
+| androidChannelName     | `Default channel` | Sets the user-visible name of the notification channel. See [Android Notification Channels](#notification-channels) for more information. |
 | androidChannelSoundUsage | `5` (=USAGE_NOTIFICATION) | Sets the [androidChannelSoundUsage](#property-androidchannelsoundusage) of a [notification channel](#notification-channels). |
 | [androidColor](#property-androidcolor) | `null`            | The notification background color for the small icon in the notification style. |
 | [androidGroup](#grouping) | `null`            | Set this notification to be part of a group of notifications sharing the same key. Grouped notifications may display in a cluster or stack on devices which support such rendering. To make this notification the summary for its group, also call setGroupSummary(boolean). A sort order can be specified for group members by using setSortKey(String) (not implemented yet). Calls [Notification.Builder#setGroup(java.lang.String)](https://developer.android.com/reference/android/app/Notification.Builder#setGroup(java.lang.String)) |
@@ -1147,7 +2382,7 @@ These properties are only available on Android.
 | androidDefaults        | `0`               | Android 7 only. Sets the default notification options that will be used only on Android 7. Bitwise-or of: DEFAULT_SOUND, DEFAULT_VIBRATE, DEFAULT_LIGHTS. |
 | led                    | `false`           | Android 7 only. Can be a Hex-String like `#FF00FF` or `{color: '#FF00FF', on: 500, off: 500}` and sets the led of a notification. Replaced by [androidChannelEnableLights](#property-androidchannelenablelights). |
 
-### iOS properties
+### iOS Properties
 
 These properties are only available on iOS.
 
@@ -1155,16 +2390,16 @@ These properties are only available on iOS.
 | :--------------------------------------- | :-------------------- | :------------------------ |
 | [iOSForeground](#property-iosforeground) | `true`                | Displays a notification banner, when app is in foreground. |
 
-#### Some notes:
-- A progressbar is natively not supported by iOS, [see Stackoverflow](https://stackoverflow.com/questions/48500532/progress-view-in-local-notification/48500734#48500734)
-- The vibration cannot be turned off separately. It can only be turned off, if no sound is set.
+#### iOS Limitations
 
-### Default values
+- iOS does not support notification progress bars.
+- Vibration cannot be turned off separately from sound. Set `sound: null` to disable both.
 
-Default values for the properties can be get by [getDefaults](#getdefaults).
-Values can be changed by [setDefaults](#setdefaults)
+### Default Values
 
-### Available properties
+Read the current defaults synchronously with [getDefaults](#getdefaults). Change defaults for subsequent notifications with [setDefaults](#setdefaults). This does not modify existing notifications or reset existing Android channel settings.
+
+### Available Properties
 
 #### Property `androidAllowWhileIdle`
 Default: `false`
@@ -1190,7 +2425,7 @@ If the alarm should be scheduled on a specific time or in relevance to the time,
 #### Property `androidChannelEnableLights`
 Default: `false`
 
-Can be `true` or `false`and sets whether notifications posted to a [notification channel](#notification-channels) should display notification lights, on devices that support that feature.
+Can be `true` or `false` and sets whether notifications posted to a [notification channel](#notification-channels) should display notification lights, on devices that support that feature.
 
 Android documentation: https://developer.android.com/reference/android/app/NotificationChannel#enableLights(boolean)
 
@@ -1207,7 +2442,7 @@ Sets the `channelId` for the notification to be posted on. Use [Snake Case](http
 #### Property `androidChannelImportance`
 Default: `"IMPORTANCE_DEFAULT"`
 
-The property can have one of the following values:
+On Android, an unknown importance name raises a `TypeError` (a rejected Promise when using the Promise API). Supported names are listed below.
 
 | Value            | Description |
 |:-----------------|:------------|
@@ -1216,7 +2451,9 @@ The property can have one of the following values:
 | [IMPORTANCE_LOW](https://developer.android.com/reference/androidx/core/app/NotificationManagerCompat#IMPORTANCE_LOW()) | Low notification importance: shows everywhere, but is not intrusive. |
 | [IMPORTANCE_DEFAULT](https://developer.android.com/reference/androidx/core/app/NotificationManagerCompat#IMPORTANCE_DEFAULT()) | Default notification importance: shows everywhere, allowed to makes noise, but does not visually intrude. |
 | [IMPORTANCE_HIGH](https://developer.android.com/reference/androidx/core/app/NotificationManagerCompat#IMPORTANCE_HIGH()) | Higher notification importance: shows everywhere, allowed to makes noise and peek. |
-| [IMPORTANCE_MAX](https://developer.android.com/reference/androidx/core/app/NotificationManagerCompat#IMPORTANCE_MAX()) | Highest notification importance: shows everywhere, allowed to makes noise, peek, and use full screen intents. |
+| [IMPORTANCE_MAX](https://developer.android.com/reference/androidx/core/app/NotificationManagerCompat#IMPORTANCE_MAX()) | Reserved for system use on modern Android. Use `IMPORTANCE_HIGH` for application notifications requiring a heads-up banner. |
+
+Channel importance controls visual and audible interruption. [`androidChannelSoundUsage`](#property-androidchannelsoundusage) describes the audio usage, such as notification or alarm audio; it does not increase channel importance. Select the intended channel through [`androidChannelId`](#property-androidchannelid). Existing channel settings are not overwritten by later scheduling calls.
 
 See the [Android documentation](https://developer.android.com/develop/ui/views/notifications#importance) about this property.
 
@@ -1240,7 +2477,7 @@ The property can have one of the following values:
 | 8                | [USAGE_NOTIFICATION_COMMUNICATION_INSTANT](https://developer.android.com/reference/android/media/AudioAttributes#USAGE_NOTIFICATION_COMMUNICATION_INSTANT) | This constant was deprecated in API level 33. Use USAGE_NOTIFICATION which is handled the same way as this usage by the audio framework. Usage value to use when the usage is notification for an "instant" communication such as a chat, or SMS. |
 | 9                | [USAGE_NOTIFICATION_COMMUNICATION_DELAYED](https://developer.android.com/reference/android/media/AudioAttributes#USAGE_NOTIFICATION_COMMUNICATION_DELAYED) | This constant was deprecated in API level 33. Use USAGE_NOTIFICATION which is handled the same way as this usage by the audio framework. Usage value to use when the usage is notification for a non-immediate type of communication such as e-mail. |
 | 10               | [USAGE_NOTIFICATION_EVENT](https://developer.android.com/reference/android/media/AudioAttributes#USAGE_NOTIFICATION_EVENT) | Usage value to use when the usage is to attract the user's attention, such as a reminder or low battery warning. |
-| 11               | [USAGE_ASSISTANCE_ACCESSIBILITY](https://developer.android.com/reference/android/media/AudioAttributes#USAGE_ASSISTANCE_ACCESSIBILITY) | Usage value to use when the usage is for accessibility, such as with a screen reader. | 
+| 11               | [USAGE_ASSISTANCE_ACCESSIBILITY](https://developer.android.com/reference/android/media/AudioAttributes#USAGE_ASSISTANCE_ACCESSIBILITY) | Usage value to use when the usage is for accessibility, such as with a screen reader. |
 | 12               | [USAGE_ASSISTANCE_NAVIGATION_GUIDANCE](https://developer.android.com/reference/android/media/AudioAttributes#USAGE_ASSISTANCE_NAVIGATION_GUIDANCE) | Usage value to use when the usage is driving or navigation directions. |
 | 13               | [USAGE_ASSISTANCE_SONIFICATION](https://developer.android.com/reference/android/media/AudioAttributes#USAGE_ASSISTANCE_SONIFICATION)  | Usage value to use when the usage is driving or navigation directions. |
 | 14               | [USAGE_GAME](https://developer.android.com/reference/android/media/AudioAttributes#USAGE_GAME) | Usage value to use when the usage is media, such as music, or movie soundtracks. |
@@ -1252,7 +2489,7 @@ See [Android Documentation](https://developer.android.com/reference/android/medi
 Default: `null`
 
 The notification background color for the small icon. The color will only be applied on the notification style and not on the status bar.
-Set as Hex-String like `#FF0000`. Calls [Notification.Builder#setColor](https://developer.android.com/reference/android/app/Notification.Builder#setColor(int)), which sets [Notification#color](https://developer.android.com/reference/android/app/Notification#color). 
+Set as Hex-String like `#FF0000`. Calls [Notification.Builder#setColor](https://developer.android.com/reference/android/app/Notification.Builder#setColor(int)), which sets [Notification#color](https://developer.android.com/reference/android/app/Notification#color).
 
 #### Property `androidLargeIcon`
 Default: `null`
@@ -1281,34 +2518,34 @@ Default: `null`
 Used in the following cases:
 
 1. For [NotificationCompat.InboxStyle#setSummaryText(java.lang.CharSequence)](https://developer.android.com/reference/androidx/core/app/NotificationCompat.InboxStyle#setSummaryText(java.lang.CharSequence)), when using [NotificationCompat.InboxStyle](https://developer.android.com/reference/androidx/core/app/NotificationCompat.InboxStyle), which happens, when the `text` property has line breaks.
-2. For [NotificationCompat.BigPictureStyle#setSummaryText(java.lang.CharSequence)](https://developer.android.com/reference/androidx/core/app/NotificationCompat.BigPictureStyle#setSummaryText(java.lang.CharSequence)), when [NotificationCompat.BigPictureStyle](https://developer.android.com/reference/androidx/core/app/NotificationCompat.BigPictureStyle) is used, which happens, when `attachments` are used. If `androidSummary` is not set, `text` will be used.
+2. For [NotificationCompat.BigPictureStyle#setSummaryText(java.lang.CharSequence)](https://developer.android.com/reference/androidx/core/app/NotificationCompat.BigPictureStyle#setSummaryText(java.lang.CharSequence)), when [NotificationCompat.BigPictureStyle](https://developer.android.com/reference/androidx/core/app/NotificationCompat.BigPictureStyle) is used, which happens, when [`attachments`](#property-attachments) are used. If [`androidSummary`](#property-androidsummary) is not set, `text` will be used.
 3. For [NotificationCompat.BigTextStyle#setSummaryText(java.lang.CharSequence)](https://developer.android.com/reference/androidx/core/app/NotificationCompat.BigTextStyle#setSummaryText(java.lang.CharSequence)), when [NotificationCompat.BigTextStyle](https://developer.android.com/reference/androidx/core/app/NotificationCompat.BigTextStyle) is used, which happens, if the `text` property is longer then 44 characters.
 
 #### Property `attachments`
 Default: `[]`
 
-List of resources, to attach to the notification.
+Files to attach to the notification. See the platform-specific formats and examples below.
 
 ##### Android
 Only the first entry will be used as a [bigPicture](https://developer.android.com/reference/androidx/core/app/NotificationCompat.BigPictureStyle#bigPicture(android.graphics.Bitmap)) of [NotificationCompat.BigPictureStyle](https://developer.android.com/reference/androidx/core/app/NotificationCompat.BigPictureStyle).
 
-Support resource patterns:
+Supported resource patterns:
 - [res://](#resource-pattern-res)
 - [shared://](#resource-pattern-shared)
 - [www](#resource-pattern-www)
 
 Example folded and unfolded:
 
-<img width="320" src="images/android-attachments-image-folded.png">
+<img width="320" src="images/android-attachments-image-folded.png" alt="Android attachments image folded">
 
-<img width="320" src="images/android-attachments-image-unfolded.png">
+<img width="320" src="images/android-attachments-image-unfolded.png" alt="Android attachments image unfolded">
 
 The notification will be automatically unfolded in the notification center if your app presents only one notification. On the lockscreen the notification is always folded.
 
 ##### iOS
 The visual and audio attachments to display alongside the notification’s main content, see documentation of [UNMutableNotificationContent.attachments](https://developer.apple.com/documentation/usernotifications/unmutablenotificationcontent/attachments).
 
-Support resource patterns:
+Supported resource patterns:
 - `file:///` - Absolute file path
 - [res://](#resource-pattern-res) - App resource
 - [www](#resource-pattern-www)
@@ -1318,19 +2555,27 @@ If you attach an image, the image will shown as a small image to the right in th
 
 Example folded and unfolded:
 
-<img width="320" src="images/ios-attachments-image-folded.png">
+<img width="320" src="images/ios-attachments-image-folded.png" alt="Ios attachments image folded">
 
-<img width="320" src="images/ios-attachments-image-unfolded.png">
+<img width="320" src="images/ios-attachments-image-unfolded.png" alt="Ios attachments image unfolded">
 
-##### Code example
+##### Code Example
 
-```javascript
-cordova.plugins.notification.local.schedule({
-    id: 1,
-    title: 'Get a fan!',
-    text: 'RB Leipzig is looking for a new fan! Click here to apply!',
-    attachments: ['www/img/rb-leipzig.png']
-});
+```js
+async function codeExampleExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 1,
+            title: 'Get a fan!',
+            text: 'RB Leipzig is looking for a new fan! Click here to apply!',
+            attachments: ['www/img/rb-leipzig.png']
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+codeExampleExample();
 ```
 
 #### Property `badgeNumber`
@@ -1358,20 +2603,24 @@ Specials of this value:
 
 Sets [UNMutableNotificationContent#badge](https://developer.apple.com/documentation/usernotifications/unmutablenotificationcontent/badge).
 
-###### Clearing the badge
+###### Clearing the Badge
 You can clear the badge with the function [iOSClearBadge](#iosclearbadge).
 
-The badge will also be cleared, if you call `clearAll` or `cancelAll`.
+The badge will also be cleared, if you call [`clearAll`](#methods) or [`cancelAll`](#methods).
 
 #### Property `id`
 Default: `1`
 
-ID of a notification as number. This has to be unique for every notification. If you do not set an ID, it will default to 1. If you use an ID of a previous scheduled notification again, the previous one will be canceled.
+A numeric identifier for a notification. Use a unique ID for each notification you want to keep. Reusing an ID replaces the previous notification with that ID. Use the same ID with [`update()`](#methods), [`clear()`](#methods), or [`cancel()`](#methods) to operate on that notification.
 
 #### Property `iOSForeground`
 Default: `true`
 
-Displays a notification banner when the app is in foreground, otherwise the notification would only make a noise (sound and vibrate), change the badge, but is not shown as a banner. Since iOS 14, the notification is always displayed in the Notification Center, no matter how this option is set to be consistent with Android. Renamed from `foreground` to `iOSForeground` and changed to `true` by default in Version `1.1.0`.
+Displays a notification banner when the app is in foreground, otherwise the notification would only make a noise (sound and vibrate), change the badge, but is not shown as a banner. Since iOS 14, the notification is always displayed in the Notification Center, no matter how this option is set to be consistent with Android. Renamed from `foreground` to [`iOSForeground`](#property-iosforeground) and changed to `true` by default in Version `1.1.0`.
+
+A banner still requires the user's notification settings to allow it. [`silent`](#common-properties) suppresses foreground presentation, including sound. A successful permission check does not guarantee banners or audible alerts.
+
+When combining this plugin with a push-notification plugin, both must preserve the `UNUserNotificationCenter` delegate chain. This plugin handles its own local notifications and forwards other notifications to the previously registered delegate. A plugin that subsequently replaces the delegate without forwarding notifications can prevent this plugin from receiving them. Avoid installing multiple local-notification plugins together: they may use the same JavaScript namespace and native notification delegate.
 
 #### Property `priority`
 Default: `0` (=PRIORITY_DEFAULT)
@@ -1382,7 +2631,7 @@ Replaced by [androidChannelImportance](#property-androidchannelimportance), whic
 
 This property had aditional functionality for the plugin, which is replaced by [androidAlarmType](#property-androidalarmtype) and [androidAllowWhileIdle](#property-androidallowwhileidle).
 
-##### Old use case
+##### Old Use Case
 When the value was [PRIORITY_MIN](https://developer.android.com/reference/android/app/Notification#PRIORITY_MIN)(=-2), the alarm was scheduled with [RTC](https://developer.android.com/reference/android/app/AlarmManager#RTC).
 This can now be achieved by setting [androidAlarmType](#property-androidalarmtype) to `RTC` and [androidAllowWhileIdle](#property-androidallowwhileidle) to false.
 
@@ -1407,6 +2656,16 @@ Before Android 8 it sets the sound of a notification. Since Android 8 it sets th
 ##### iOS
 Enables/disables also the vibration. If no sound is set, no vibration will occur.
 
+For a custom sound, `res://reminder.wav` resolves to `reminder.wav` in the app bundle. A file under `www/audio/` is not automatically a root-bundle resource. Package it explicitly in `config.xml`, rebuild the native app, and use `sound: 'res://reminder.wav'`:
+
+```xml
+<platform name="ios">
+    <resource-file src="www/audio/reminder.wav" target="reminder.wav" />
+</platform>
+```
+
+The Android [custom sound example](#android-channel-with-a-custom-sound) uses an MP3 file. For an iOS sound, choose one of the supported formats below and check its encoding and length; using the same path string on both platforms does not guarantee that the file is packaged or supported on both.
+
 You can package the audio data in an `aiff`, `wav`, or `caf` file. Sound files must be less than 30 seconds in length.
 If the sound file is longer than 30 seconds, the system plays the default sound instead. See [UNNotificationSound - Prepare Sound Resources](https://developer.apple.com/documentation/usernotifications/unnotificationsound?language=objc#Prepare-Sound-Resources).
 
@@ -1417,21 +2676,21 @@ The system looks in the following folders for the file:
 
 See documentation [UNNotificationSound#soundNamed](https://developer.apple.com/documentation/usernotifications/unnotificationsound/init(named:)?language=objc#Discussion).
 
-### Resource resolving
+### Resource Resolving
 
-If a property can take a resource, the following patterns could be used. Not all patterns are available for every property.
+For properties that accept a file or resource, use one of the patterns below. Supported patterns vary by property and platform; check the property description before choosing a path.
 
-#### Resource pattern `file://`
+#### Resource Pattern `file://`
 Example: `file://myImage.png`
 
 Looks for a file in the `www` folder. `file://myImage.png` is equivalent to `www/myImage.png`.
 
-#### Resource pattern `www/`
+#### Resource Pattern `www/`
 Example: `www/myImage.png`
 
 Looks for a file in the `www` folder.
 
-#### Resource pattern `res://`
+#### Resource Pattern `res://`
 Example: `res://myImage.png`
 
 Defines a resource for Android or iOS. In Android it looks in the app's `res` folder, in iOS it looks for a file in the root of the app package.
@@ -1443,24 +2702,24 @@ The property, which you use, defines, in which subfolder of `res` the resource s
 - For a graphic: `drawable` and `mipmap`
 - For a sound: `raw`
 
-The plugin trys first to get the resource from you app package, if it does not find one there, it trys to get it from the [system resources](https://developer.android.com/reference/android/content/res/Resources#getSystem()).
+The plugin first looks in your app package. If the resource is not found, it checks the [system resources](https://developer.android.com/reference/android/content/res/Resources#getSystem()).
 
 If you want to use a system resource, you have to use a valid resource identifier, which you can look for in [Android Code Search](https://cs.android.com/android/platform/superproject/main/+/main:frameworks/base/core/res/res/). An example would be [ic_popup_reminder](https://cs.android.com/android/platform/superproject/main/+/main:frameworks/base/core/res/res/drawable-mdpi/ic_popup_reminder.png), which you would set with `res://ic_popup_reminder`.
 
-To make files files available in the `res` directory, you can use the [resource-file](https://cordova.apache.org/docs/en/12.x/config_ref/#resource-file) tag in `config.xml` like:
+To make files available in the `res` directory, you can use the [resource-file](https://cordova.apache.org/docs/en/12.x/config_ref/#resource-file) tag in `config.xml` like:
 
 ```xml
 <platform name="android">
     <resource-file src="res/drawable/myImage.png" target="app/src/main/res/drawable/myImage.png" />
     <resource-file src="res/raw/mySound.wav" target="app/src/main/res/raw/mySound.wav" />
 </platform>
-``` 
+```
 
 The directory structure for this example would be:
 ```
 |- res
    |- drawable
-       |- myImage.png 
+       |- myImage.png
    |- raw
        |- mySound.wav
 |- config.xml
@@ -1493,35 +2752,81 @@ The directory structure for the example would be:
 ...
 ```
 
-#### Resource pattern `shared://`
+#### Resource Pattern `shared://`
 Example: `shared://myImage.png`
 
 Android only.
 
 ##### Android
+
 A shared file in `[Installed-App-Path]/files/shared_files`. This is necessary to get useable Uris for asset files, which are the files of the `www` directory. You can also use the `shared_files` directory, to store files created on runtime. To access the directory, you can use [cordova.file.dataDirectory](https://github.com/apache/cordova-plugin-file#where-to-store-files) of the plugin [cordova-plugin-file](https://github.com/apache/cordova-plugin-file) and write to the folder `shared_files`. The folder `shared_files` will be created on plugin initialization.
 
-## Contributing
+## Upgrade Notice
 
-1. Fork it
-2. Create your feature branch (`git checkout -b my-new-feature`)
-3. Commit your changes (`git commit -am 'Add some feature'`)
-4. Push to the branch (`git push origin my-new-feature`)
-5. Create new Pull Request
+### Version 1.2.5
+
+- Asynchronous methods support Promises. Use `await` with `try` / `catch`, or `.then()` / `.catch()`, to handle completion and failures.
+- Existing callback-based calls remain supported, including the optional error callbacks added in 1.2.5. Callback-based operation methods are planned for removal in a future version; no removal version has been set. Migrate to Promises. Event listeners such as `on()` and `un()` are unaffected.
+- Permission denial (`false`) and missing channels (`null`) remain normal results. Native errors reject the Promise.
+- The global `LocalNotifications` name is an alias of `cordova.plugins.notification.local`. Existing apps do not need to change their namespace. See [Methods](#methods).
+
+
+### Version 0.9.0-beta.3 (13.02.2018)
+
+- Last version which supports `cordova-android` older than `13.0.0` and supports minimum `cordova-android` version `6.0.0` which is Android version `4.1`
+- Last version which supports the Windows platform
+
+### Version 1.0.0 (17.08.2024)
+
+- Removed Windows platform
+- Support for Android 12-14 and uses AndroidX
+- Raised minimum `cordova-android`version from `6.0.0` to `13.0.0`, which raised the minimum Android version from `4.1` `SDK 16` to `7.0` `SDK 24`
+- Raised minimum `cordova-ios` version from `4.3.0` to `7.0.0`
+- Raised minimum Cordova version from `3.6.0` to `12.0.0`
+- Raised minimum `cordova-plugin-device` version from `2.0.0` to `3.0.0`
+
+### Updates in Version 1.1.0 (23.12.2024)
+
+- Proper handling of Android channels
+- Properties were renamed for the Android platform, see [Changed properties](#changes-since-version-110).
+
+#### Android
+
+The [Default channel](#default-channel) id was changed from `default-channel-id` to `default_channel`. If you upgrade to this version and schedule notifications, there will be two channels from then on, the old one and the new one. You can remove the old one with [deleteChannel](#deletechannel).
+
+#### iOS
+
+[iOSForeground](#property-iosforeground) is `true` by default
+
+### Updates in Version 1.1.1
+
+#### Android
+
+The property `vibrate` was renamed to [androidChannelEnableVibration](#property-androidchannelenablevibration).
+
+#### iOS
+
+A notification will be always showed in the notification center like on Android. Happens also if [iOSForeground](#property-iosforeground) is `false`.
+
+### Updates in Version 1.1.4
+
+#### Android
+
+Notifications with an old `trigger.at` date will be shown when you schedule them. Before they were ignored.
+
+### Updates in Version 1.1.8
+
+- Added a grace period for overdue timestamps. See [Triggers](#triggers) for current scheduling behavior.
+- If no [id](#property-id) of a notification is set, it will default to `1` instead of `0`.
 
 ## License
 
-This software is released under the [Apache 2.0 License][apache2_license].
+This software is released under the [Apache 2.0 License](http://opensource.org/licenses/Apache-2.0).
 
-Made with :yum: from Leipzig and since 2024 from Cuxhaven
+Made with :yum: from Leipzig
 
-© 2013-2023 [appPlant GmbH][appplant]
-<br>© 2024-2025 [Manuel Beck](https://manuelbeck.software)
+Continued by Manuel Beck since 2024
 
+© 2013-2023 appPlant GmbH (Company no longer exists)
 
-[ticket_template]: https://github.com/katzer/cordova-plugin-local-notifications/issues/1188
-[cordova]: https://cordova.apache.org
-[CLI]: http://cordova.apache.org/docs/en/edge/guide_cli_index.md.html#The%20Command-line%20Interface
-[npm]: https://www.npmjs.com/package/cordova-plugin-local-notification
-[apache2_license]: http://opensource.org/licenses/Apache-2.0
-[appplant]: http://appplant.de
+© 2024-2026 [Manuel Beck](https://manuelbeck.software)

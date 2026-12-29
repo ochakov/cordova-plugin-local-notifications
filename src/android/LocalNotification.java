@@ -60,7 +60,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import de.appplant.cordova.plugin.localnotification.Manager;
-import de.appplant.cordova.plugin.localnotification.Notification;
+import de.appplant.cordova.plugin.localnotification.LocalNotificationRequest;
 import de.appplant.cordova.plugin.localnotification.Options;
 import de.appplant.cordova.plugin.localnotification.action.ActionGroup;
 import de.appplant.cordova.plugin.localnotification.util.AssetUtil;
@@ -68,8 +68,8 @@ import de.appplant.cordova.plugin.localnotification.util.CallbackContextUtil;
 
 import com.google.common.util.concurrent.ListenableFuture;
 
-import static de.appplant.cordova.plugin.localnotification.Notification.Type.SCHEDULED;
-import static de.appplant.cordova.plugin.localnotification.Notification.Type.TRIGGERED;
+import static de.appplant.cordova.plugin.localnotification.LocalNotificationRequest.Type.SCHEDULED;
+import static de.appplant.cordova.plugin.localnotification.LocalNotificationRequest.Type.TRIGGERED;
 
 /**
  * This plugin utilizes the Android AlarmManager in combination with local
@@ -159,6 +159,14 @@ public class LocalNotification extends CordovaPlugin {
                     deviceready();
                 } else if (action.equals("createChannel")) {
                     createChannel(args, callbackContext);
+                } else if (action.equals("createChannelGroup")) {
+                    createChannelGroup(args, callbackContext);
+                } else if (action.equals("getChannelGroup")) {
+                    getChannelGroup(args, callbackContext);
+                } else if (action.equals("deleteChannelGroup")) {
+                    deleteChannelGroup(args, callbackContext);
+                } else if (action.equals("getChannel")) {
+                    getChannel(args, callbackContext);
                 } else if (action.equals("deleteChannel")) {
                     deleteChannel(args, callbackContext);
                 } else if (action.equals("hasPermission")) {
@@ -320,37 +328,100 @@ public class LocalNotification extends CordovaPlugin {
     }
 
     /**
-     * Schedule one or multiple local notifications
+     * Schedule one or multiple local notifications.
+     * Handles exceptions from LocalNotificationRequest.scheduleNext(): invalid channel/group or alarm
+     * parameters, channel/alarm limits (commonly 500 alarms per app; device-dependent),
+     * and denied alarm or sound URI access. Logs the
+     * failure and sends it to JavaScript through callbackContext.error(), then stops the
+     * batch. Previously processed notifications are not rolled back.
      * @param optionsJSONList The notifications to schedule.
+     * @param callbackContext Receives the permission status on success or a scheduling error.
      */
     private void schedule(JSONArray optionsJSONList, CallbackContext callbackContext) {
         for (int index = 0; index < optionsJSONList.length(); index++) {
-            Notification notification = new Notification(getContext(), optionsJSONList.optJSONObject(index));
-            if (notification.scheduleNext()) fireEvent("add", notification);
+            JSONObject options = optionsJSONList.optJSONObject(index);
+            LocalNotificationRequest notification;
+            boolean scheduled;
+            try {
+                notification = new LocalNotificationRequest(getContext(), options);
+                scheduled = notification.scheduleNext();
+            } catch (Exception e) {
+                // Invalid channel/group configuration, channel limits, or denied alarm/sound access.
+                Log.e(TAG, "Could not schedule notification, options=" + options, e);
+                callbackContext.error(e.getMessage());
+                return;
+            }
+            if (scheduled) fireEvent("add", notification);
         }
 
         hasPermission(callbackContext);
     }    
     
-    /**
-     * Create Notification channel with options.
-     *
-     * @param args  The channel options.
-     * @param callbackContext The callback context used when calling back into
-     *                JavaScript.
-     */
+    /** Create a channel, reporting API failures to the JavaScript caller. */
     private void createChannel(JSONArray args, CallbackContext callbackContext) {
-        Manager.createChannel(getContext(), new Options(getContext(), args.optJSONObject(0)));
-        callbackContext.success();
+        JSONObject options = args.optJSONObject(0);
+        try {
+            getChannels().create(new Options(getContext(), options));
+            callbackContext.success();
+        } catch (Exception e) {
+            Log.e(TAG, "Could not create notification channel, channelId="
+                + (options == null ? null : options.optString("androidChannelId"))
+                + ", groupId=" + (options == null ? null : options.optString("androidChannelGroupId", null)), e);
+            callbackContext.error(e.getMessage());
+        }
     }
 
-    /**
-     * Deletes a notification channel by an id.
-     * @param args Contains the channel id as a String.
-     */
+    private void createChannelGroup(JSONArray args, CallbackContext callbackContext) {
+        JSONObject options = args.optJSONObject(0);
+        try {
+            successBoolean(callbackContext, getChannels().createGroup(options));
+        } catch (Exception e) {
+            Log.e(TAG, "Could not create notification channel group, groupId="
+                + (options == null ? null : options.optString("id")), e);
+            callbackContext.error(e.getMessage());
+        }
+    }
+
+    private void getChannelGroup(JSONArray args, CallbackContext callbackContext) {
+        try {
+            JSONObject result = getChannels().getGroup(args.optString(0));
+            if (result == null) {
+                callbackContext.sendPluginResult(new PluginResult(PluginResult.Status.OK, (String) null));
+            } else {
+                callbackContext.success(result);
+            }
+        } catch (JSONException e) {
+            Log.e(TAG, "Could not read notification channel group, groupId=" + args.optString(0), e);
+            callbackContext.error("Could not read notification channel group: " + e.getMessage());
+        }
+    }
+
+    private void deleteChannelGroup(JSONArray args, CallbackContext callbackContext) {
+        successBoolean(callbackContext, getChannels().deleteGroup(args.optString(0)));
+    }
+
+    private void getChannel(JSONArray args, CallbackContext callbackContext) {
+        try {
+            JSONObject result = getChannels().get(args.optString(0));
+            if (result == null) {
+                callbackContext.sendPluginResult(new PluginResult(PluginResult.Status.OK, (String) null));
+            } else {
+                callbackContext.success(result);
+            }
+        } catch (JSONException e) {
+            Log.e(TAG, "Could not read notification channel, channelId=" + args.optString(0), e);
+            callbackContext.error("Could not read notification channel: " + e.getMessage());
+        }
+    }
+
     private void deleteChannel(JSONArray args, CallbackContext callbackContext) {
-        getManager().deleteChannel(args.optString(0));
-        callbackContext.success();
+        try {
+            getChannels().delete(args.optString(0));
+            callbackContext.success();
+        } catch (Exception e) {
+            Log.e(TAG, "Could not delete notification channel, channelId=" + args.optString(0), e);
+            callbackContext.error(e.getMessage());
+        }
     }
 
     /**
@@ -363,7 +434,16 @@ public class LocalNotification extends CordovaPlugin {
 
             JSONObject updateOptions = optionsList.optJSONObject(index);
             int notificationId = updateOptions.optInt("id", 0);
-            Notification notification = getManager().update(notificationId, updateOptions);
+            LocalNotificationRequest notification;
+            try {
+                notification = getManager().update(notificationId, updateOptions);
+            } catch (Exception e) {
+                // Reposting a delivered notification can fail in NotificationManager.notify().
+                Log.e(TAG, "Could not update notification, notificationId=" + notificationId
+                    + ", updates=" + updateOptions, e);
+                callbackContext.error(e.getMessage());
+                return;
+            }
             
             // Notification didn't exist and couldn't be updated
             if (notification == null) continue;
@@ -380,7 +460,7 @@ public class LocalNotification extends CordovaPlugin {
      */
     private void cancel(JSONArray args, CallbackContext callbackContext) {
         for (int argsIndex = 0; argsIndex < args.length(); argsIndex++) {
-            Notification notification = Notification.getFromSharedPreferences(getContext(), args.optInt(argsIndex, 0));
+            LocalNotificationRequest notification = LocalNotificationRequest.getFromSharedPreferences(getContext(), args.optInt(argsIndex, 0));
             if (notification != null) notification.cancel();
         }
 
@@ -402,7 +482,7 @@ public class LocalNotification extends CordovaPlugin {
      */
     private void clear(JSONArray args, CallbackContext callbackContext) {
         for (int argsIndex = 0; argsIndex < args.length(); argsIndex++) {
-            Notification notification = Notification.getFromSharedPreferences(getContext(), args.optInt(argsIndex, 0));
+            LocalNotificationRequest notification = LocalNotificationRequest.getFromSharedPreferences(getContext(), args.optInt(argsIndex, 0));
             if (notification != null) notification.clear();
         }
 
@@ -422,7 +502,7 @@ public class LocalNotification extends CordovaPlugin {
      * Get the type of the notification (unknown, scheduled, triggered).
      */
     private void type(JSONArray args, CallbackContext callbackContext) {
-        Notification notification = Notification.getFromSharedPreferences(getContext(), args.optInt(0));
+        LocalNotificationRequest notification = LocalNotificationRequest.getFromSharedPreferences(getContext(), args.optInt(0));
 
         if (notification == null) {
             callbackContext.success("unknown");
@@ -473,7 +553,7 @@ public class LocalNotification extends CordovaPlugin {
      * Sends options from a notification to WebView
      */
     private void notification(JSONArray args, CallbackContext callbackContext) {
-        Notification notification = Notification.getFromSharedPreferences(getContext(), args.optInt(0));
+        LocalNotificationRequest notification = LocalNotificationRequest.getFromSharedPreferences(getContext(), args.optInt(0));
 
         if (notification != null) {
             callbackContext.success(notification.getOptions().getJSON());
@@ -488,7 +568,7 @@ public class LocalNotification extends CordovaPlugin {
     private void notifications(JSONArray args, CallbackContext callbackContext) {
         int type = args.optInt(0);
         JSONArray ids = args.optJSONArray(1);
-        List<Notification> notifications = new ArrayList<Notification>();
+        List<LocalNotificationRequest> notifications = new ArrayList<LocalNotificationRequest>();
 
         switch (type) {
             case 0:
@@ -507,7 +587,7 @@ public class LocalNotification extends CordovaPlugin {
 
         ArrayList<JSONObject> options = new ArrayList<JSONObject>();
 
-        for (Notification notification : notifications) {
+        for (LocalNotificationRequest notification : notifications) {
             options.add(notification.getOptions().getJSON());
         }
 
@@ -642,7 +722,7 @@ public class LocalNotification extends CordovaPlugin {
      * @param event        The event name.
      * @param notification Optional notification to pass with.
      */
-    public static void fireEvent(String event, Notification notification) {
+    public static void fireEvent(String event, LocalNotificationRequest notification) {
         fireEvent(event, notification, null);
     }
 
@@ -653,7 +733,7 @@ public class LocalNotification extends CordovaPlugin {
      * @param notification Optional notification to pass with.
      * @param eventData Event object with additional data.
      */
-    public static void fireEvent(String event, Notification notification, JSONObject eventData) {
+    public static void fireEvent(String event, LocalNotificationRequest notification, JSONObject eventData) {
         if (eventData == null) eventData = new JSONObject();
 
         try {
@@ -766,9 +846,12 @@ public class LocalNotification extends CordovaPlugin {
         return list;
     }
 
-    /**
-     * Notification manager instance.
-     */
+    /** Channel operations shared with LocalNotificationRequest. */
+    private LocalNotificationChannels getChannels() {
+        return new LocalNotificationChannels(getContext());
+    }
+
+    /** Stored notification operations. */
     private Manager getManager() {
         return new Manager(getContext());
     }
