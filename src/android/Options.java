@@ -59,7 +59,7 @@ public final class Options {
     private static final String TAG = "Options";
 
     // Synchronized from package.json by scripts/sync-version.js.
-    private static final String PLUGIN_VERSION = "1.2.7";
+    private static final String PLUGIN_VERSION = "1.3.0";
 
     public static final String LARGE_ICON_TYPE_SQUARE = "square";
     public static final String LARGE_ICON_TYPE_CIRCLE = "circle";
@@ -349,10 +349,40 @@ public final class Options {
     }
 
     /**
-     * JSON object as string.
+     * Options without the http request, which may contain a token.
+     * For everything that leaves the plugin: events, queries and logs.
+     */
+    public JSONObject getPublicJSON() {
+        if (!options.has("http")) return options;
+        try {
+            JSONObject copy = new JSONObject(options.toString());
+            copy.remove("http");
+            return copy;
+        } catch (JSONException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    /**
+     * Request to send when a button was tapped, or null.
+     */
+    public JSONObject getHttp() {
+        String http = options.optString("http", null);
+        if (http == null) return null;
+        try {
+            return new JSONObject(http);
+        } catch (JSONException exception) {
+            // Without the exception: its text contains the option, which may contain a token
+            Log.e(TAG, "Could not parse the http option of notification " + getId());
+            return null;
+        }
+    }
+
+    /**
+     * Public options as string, see {@link #getPublicJSON()}. Use getJSON() to store them.
      */
     public String toString() {
-        return options.toString();
+        return getPublicJSON().toString();
     }
 
     /**

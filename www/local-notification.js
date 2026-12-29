@@ -33,6 +33,8 @@ exports._commonOptions = {
     // Custom data for the notification. Can be used, when the notification
     // is send back to the app, e.g. by clicking on it.
     data: null,
+    // Request that native code sends when a button was tapped, also if the app does not run.
+    http: null,
     id: 1,
     launch: true,
     silent: false,
@@ -47,7 +49,7 @@ exports._commonOptions = {
     trigger: null,
     meta: {
         plugin:  'cordova-plugin-local-notification',
-        version: '1.2.7' // Current plugin version
+        version: '1.3.0' // Current plugin version
     }
 }
 
@@ -477,7 +479,7 @@ exports.schedule = function (optionsArg, callback, errorCallback, args) {
             const at = options.trigger.at;
             if (at == null || at - now > -OVERDUE_GRACE_MS) return true;
 
-            console.warn("Notification trigger time is in the past, ignoring it, options=", JSON.stringify(options));
+            console.warn("Notification trigger time is in the past, ignoring it, id=", options.id);
             return false;
         });
         exports._exec('schedule', eligible, callback, scope, errorCallback);
@@ -898,6 +900,34 @@ exports.openManageUnusedAppRestrictions = function (successCallback, errorCallba
 }
 
 /**
+ * State of the requests that notification buttons triggered (option http), oldest first:
+ * {requestId, notification, action, tappedAt, expiresAt, state, attempts, status, error, finishedAt}
+ * state is 'pending', 'sent' or 'failed'. Survives restarts, unlike the 'http' event.
+ * @param {Function} callback Receives the array.
+ * @param {Function|Object} errorCallback Receives native errors; omitted handlers log to the console.
+ */
+exports.getHttpResults = function (callback, errorCallback) {
+    if (callback == null && errorCallback == null) {
+        return exports._promise('getHttpResults', arguments, 0);
+    }
+    const scope = typeof errorCallback === 'function' ? undefined : errorCallback;
+    exports._exec('httpResults', null, callback, scope, errorCallback);
+};
+
+/**
+ * Forget the requests that were sent or finally failed. Pending ones stay.
+ * @param {Function} callback The function to be exec as the callback.
+ * @param {Function|Object} errorCallback Receives native errors; omitted handlers log to the console.
+ */
+exports.clearHttpResults = function (callback, errorCallback) {
+    if (callback == null && errorCallback == null) {
+        return exports._promise('clearHttpResults', arguments, 0);
+    }
+    const scope = typeof errorCallback === 'function' ? undefined : errorCallback;
+    exports._exec('clearHttpResults', null, callback, scope, errorCallback);
+};
+
+/**
  * Register callback for a given event.
  * @param {string} event The name of the event.
  * @param {Function|string} callback The function to be exec as callback or the
@@ -1001,6 +1031,7 @@ exports._prepareOptions = function (options) {
     if (options.androidOngoing) options.androidAutoCancel = false
 
     exports._prepareActions(options);
+    exports._prepareHttp(options);
     exports._prepareAndroidProgressBar(options);
 
     // Convert Enums
@@ -1174,6 +1205,48 @@ exports._prepareActions = function (options) {
 };
 
 /**
+ * Validate the http option and convert it to the string that native code stores.
+ * @param {Object} options Notification options; options.http is replaced, not changed.
+ * @throws {TypeError} If the request could never be sent.
+ */
+exports._prepareHttp = function (options) {
+    const http = options.http;
+    if (http == null) return;
+
+    const fail = (message) => { throw new TypeError('http: ' + message); };
+    if (typeof http !== 'object') fail('must be an object');
+    if (typeof http.url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(http.url)) fail('url must be an absolute http(s) URL');
+
+    const method = http.method == null ? 'POST' : String(http.method).toUpperCase();
+    if (['POST', 'PUT', 'PATCH'].indexOf(method) < 0) fail('method must be POST, PUT or PATCH');
+
+    const headers = {};
+    for (const name of Object.keys(http.headers || {})) {
+        const value = String(http.headers[name]);
+        if (!/^[\w!#$%&'*+.^`|~-]+$/.test(name) || /[\r\n]/.test(value)) fail('invalid header ' + name);
+        headers[name] = value;
+    }
+
+    const request = { url: http.url, method: method, headers: headers };
+
+    // Ids of the buttons that send the request, every button if omitted
+    if (http.actions != null) {
+        if (!Array.isArray(http.actions) || !http.actions.length) fail('actions must be a non-empty array of action ids');
+        request.actions = http.actions.map(String);
+    }
+
+    if (http.expiresAt != null) {
+        // A Date of another frame (GWT) is no instance of this frame's Date
+        request.expiresAt = Number(http.expiresAt);
+        if (!isFinite(request.expiresAt)) fail('expiresAt must be a date or a timestamp in ms');
+    }
+
+    if (http.body !== undefined) request.body = http.body;
+
+    options.http = JSON.stringify(request);
+};
+
+/**
  * Normalize a notification's trigger in place for the native bridge.
  * @param {Object} options Notification options containing a writable trigger object.
  * @param {number} now Unix time in milliseconds to use for immediate Android delivery.
@@ -1337,5 +1410,6 @@ exports._deepCopy = function (object) {
 };
 
 exports._dateToNumber = function (date) {
-    return date instanceof Date ? date.getTime() : date;
+    // Not instanceof: a GWT client creates its dates in another frame
+    return Object.prototype.toString.call(date) === '[object Date]' ? date.getTime() : date;
 };

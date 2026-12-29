@@ -604,7 +604,7 @@ These common properties can be specified for an action of type `button` or `inpu
 | title        | x       | x   | Title of the action button |
 | launch       | x       | x   | If the app should be launched, when the user clicks on an action button or sends the input of an action input. Default is `false`. |
 | ui           |         | x   | <img src="images/apple-icon.svg" width="16" alt="iOS"> Can be set to `decline` which will display the action button with special highlighting to indicate that it performs a destructive task. Sets natively [UNNotificationActionOptionDestructive](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/destructive?language=objc). |
-| needsAuth    |         | x   | <img src="images/apple-icon.svg" width="16" alt="iOS"> If set to `true` the action can be performed only on an unlocked device. When the user selects an action with this option, the system prompts the user to unlock the device. After unlocking, the system notifies your app of the selected action. You might use option to perform actions that require accessing data that is encrypted while the device is locked. Sets natively [UNNotificationActionOptionAuthenticationRequired](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/authenticationrequired?language=objc). |
+| needsAuth    | x       | x   | Android: since Android 12. If set to `true` the action can be performed only on an unlocked device. When the user selects an action with this option, the system prompts the user to unlock the device. After unlocking, the system notifies your app of the selected action. You might use option to perform actions that require accessing data that is encrypted while the device is locked. Sets natively [UNNotificationActionOptionAuthenticationRequired](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/authenticationrequired?language=objc). |
 | icon         | x       |     | <img src="images/android-icon.svg" width="16" alt="Android"> Is not supported anymore for normal notifications since Android 7, see [Google Blog article for notifications on Android 7](https://android-developers.googleblog.com/2016/06/notifications-in-android-n.html). It will be only used on Android Wear. |
 
 #### Action Input Properties
@@ -617,6 +617,78 @@ These properties can additionally be specified for an `input` action:
 | submitTitle  |         | x   | <img src="images/apple-icon.svg" width="16" alt="iOS"> Title for submit button. Defaults to `Submit`. |
 | editable     | x       |     | <img src="images/android-icon.svg" width="16" alt="Android"> Specifies whether the user can provide arbitrary text values. If you specify `false`, you must provide a non-null and non-empty array for `choices`. Default is `true`. |
 | choices      | x       |     | <img src="images/android-icon.svg" width="16" alt="Android"> A String array of pre-defined choices for users input. You must provide a non-null and non-empty array if you disabled free form input by setting `editable` to `false`. |
+
+### Send a Request From an Action Button
+
+An action button can send a message to your server while the app stays closed or in the background, also if the operating system has ended the app. Native code sends the request, no JavaScript runs.
+
+```js
+async function sendFromActionButtonExample() {
+    try {
+        await LocalNotifications.addActions('ARE_YOU_OK', [
+            { id: 'ACT_OK', title: 'I am OK' },
+            { id: 'ACT_PANIC', title: 'No, panic!', launch: true, ui: 'decline' }
+        ]);
+
+        await LocalNotifications.schedule({
+            id: 101,
+            title: 'Are you OK?',
+            actions: 'ARE_YOU_OK',
+            http: {
+                url: 'https://example.com/api/answer',
+                headers: { Authorization: 'Bearer <one-time token>' },
+                body: { visit: 123 }
+            }
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+// While the page lives. The result has the properties below.
+LocalNotifications.on('http', (result) => console.log(result.action, result.state));
+
+// Also what was sent while the app was closed
+LocalNotifications.getHttpResults().then((results) => console.log(results));
+```
+
+Properties of `http`:
+
+| Property  | Type   | Description |
+| :-------- | :----- | :---------- |
+| url       | String | Absolute `http` or `https` url. |
+| method    | String | `POST` (default), `PUT` or `PATCH`. |
+| headers   | Object | Additional request headers, all values are strings. |
+| body      | Any    | JSON value that is sent back to you in the property `body`. |
+| actions   | Array  | Ids of the actions that send the request. Default: every action of the notification. Tapping the notification itself or dismissing it never sends. |
+| expiresAt | Number | Time in milliseconds after which no new attempt is made. Default: 24 hours after the tap. A tap after this time sends nothing, although the notification is still there. |
+
+The server gets `Content-Type: application/json` and this body:
+
+```json
+{
+    "requestId": "5f0c7f2e-…", "notification": 101, "action": "ACT_OK", "tappedAt": 1798054800000,
+    "text": "only for an action input", "body": { "visit": 123 }, "attempt": 1, "platform": "iOS"
+}
+```
+
+- Every status from 200 to 299 means that the request arrived. `408`, `429`, `5xx` and network errors are tried again, every other status is final. Redirects are not followed.
+- A request can arrive more than once. All attempts carry the same `requestId`, also as header `Idempotency-Key`.
+- Android sends with WorkManager: as soon as there is a network, also after a restart of the device. iOS sends right after the tap; if that fails, the system goes on for a while and the app tries again when it is opened. If the user swipes the app away in the iOS app switcher, a waiting request is sent at the next start of the app.
+- The option `http` never reaches JavaScript events, `get()` or the log. Use a token that is valid only for this one answer anyway.
+
+Properties of a result:
+
+| Property     | Description |
+| :----------- | :---------- |
+| requestId    | Id of the request, a lowercase UUID. |
+| notification | Id of the notification. |
+| action       | Id of the tapped action. |
+| state        | `pending`, `sent` or `failed`. |
+| attempts     | Number of attempts so far. |
+| status       | HTTP status of the last attempt, if there was an answer. |
+| error        | Description of the last error, `expired` if `expiresAt` was reached. |
+| tappedAt, expiresAt, finishedAt | Times in milliseconds. |
 
 ## Triggers
 
@@ -1324,6 +1396,8 @@ In the table, **pending** means scheduled for future delivery; **delivered** mea
 | [fireQueuedEvents](#firequeuedevents) | x | x | Deliver queued events after listeners are registered. Normally called automatically; see [Launch Details](#launch-details). |
 | [get](#get) | x | x | Retrieve one notification by ID, or an array of notifications by an array of IDs. |
 | [getAll](#getall) | x | x | Retrieve all pending and delivered notifications. |
+| [getHttpResults](#gethttpresults) | x | x | Retrieve the requests that action buttons have sent. |
+| [clearHttpResults](#clearhttpresults) | x | x | Forget the finished requests. |
 | [getDefaults](#getdefaults) | x | x | Return current property defaults synchronously. |
 | [getIds](#getids) | x | x | Retrieve the IDs of all pending and delivered notifications. |
 | [getScheduled](#getscheduled) | x | x | Retrieve pending notifications. |
@@ -1802,6 +1876,26 @@ Returns no value and does not return a Promise. Event listeners receive the queu
 
 ```js
 LocalNotifications.fireQueuedEvents();
+```
+
+### getHttpResults
+
+`getHttpResults(callback, errorCallback)`.
+
+Retrieve the last 100 requests that were [sent by action buttons](#send-a-request-from-an-action-button), oldest first. The list survives a restart of the app.
+
+```js
+const results = await LocalNotifications.getHttpResults();
+```
+
+### clearHttpResults
+
+`clearHttpResults(callback, errorCallback)`.
+
+Forget all requests with the state `sent` or `failed`. Pending requests stay and are still sent.
+
+```js
+await LocalNotifications.clearHttpResults();
 ```
 
 ### getKey
@@ -2336,6 +2430,7 @@ These properties can be used on all platforms, but some may behave differently o
 | [attachments](#property-attachments) | `[]`              | Files to attach to the notification. See the platform-specific formats and examples below. |
 | [badgeNumber](#property-badgenumber) | Android: `1`, iOS: `-1` | Sets the badge for the application. The behaviour differs on Android and iOS.  |
 | data                   | `null`            | Custom data for the notification. Can be used, when the notification is send back to the app, e.g. by clicking on it. |
+| [http](#send-a-request-from-an-action-button) | `null` | Request to send when an action button is tapped. |
 | [id](#property-id)     | `1`               | ID of a notification as number. |
 | launch                 | `true`            | If a click on the notification should launch the app. |
 | [priority](#property-priority) | `0` (=PRIORITY_DEFAULT) | Deprecated. Use [androidChannelImportance](#property-androidchannelimportance), [androidAlarmType](#property-androidalarmtype) and [androidAllowWhileIdle](#property-androidallowwhileidle) |

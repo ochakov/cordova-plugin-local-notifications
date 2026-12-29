@@ -56,6 +56,8 @@ import static android.os.Build.VERSION.SDK_INT;
 
 import de.appplant.cordova.plugin.localnotification.action.Action;
 import de.appplant.cordova.plugin.localnotification.action.ActionGroup;
+import de.appplant.cordova.plugin.localnotification.http.HttpAction;
+import de.appplant.cordova.plugin.localnotification.receiver.ActionReceiver;
 import de.appplant.cordova.plugin.localnotification.receiver.ClearReceiver;
 import de.appplant.cordova.plugin.localnotification.receiver.TriggerReceiver;
 import de.appplant.cordova.plugin.localnotification.trigger.TriggerHandler;
@@ -323,7 +325,7 @@ public class LocalNotificationRequest {
      * @param updates The properties to update.
      */
     public void update(JSONObject updates) {
-        Log.d(TAG, "Update notification, options=" + options + ", updates=" + updates);
+        Log.d(TAG, "Update notification, options=" + options);
 
         // Update options of notification
         mergeJSONObjects(updates);
@@ -354,7 +356,18 @@ public class LocalNotificationRequest {
     }
 
     public void handleActionClick(Intent intent, String actionId) {
-        options.getActionsGroup().getActionById(actionId).handleClick(intent, this);
+        ActionGroup actionGroup = options.getActionsGroup();
+        Action action = actionGroup == null ? null : actionGroup.getActionById(actionId);
+
+        if (action != null) {
+            action.handleClick(intent, this);
+
+            // JavaScript removed or changed the group while the notification was showing
+        } else {
+            Log.w(TAG, "Action not found, id=" + actionId + ", notificationId=" + getId());
+            HttpAction.send(context, options, actionId, null);
+            if (!options.isAndroidOngoing()) clear();
+        }
     }
     
     /**
@@ -440,7 +453,7 @@ public class LocalNotificationRequest {
         
         Manager.getSharedPreferences(context).edit()
         // options as JSON string
-        .putString(getSharedPreferencesKeyOptions(), options.toString())
+        .putString(getSharedPreferencesKeyOptions(), options.getJSON().toString())
         // occurrence for restoration
         .putInt(getSharedPreferencesKeyOccurrence(), triggerhandler.getOccurrence())
         // trigger base date for restoration
@@ -477,9 +490,8 @@ public class LocalNotificationRequest {
         String optionsJSONString = Manager.getSharedPreferences(context).getString(
             getSharedPreferencesKeyOptions(notificationId), null);
 
-        Log.d(TAG, "Restoring notification from SharedPreferences" +
-            ", notificationId=" + notificationId +
-            ", options=" + optionsJSONString);
+        // Without the options: the http option may contain a token
+        Log.d(TAG, "Restoring notification from SharedPreferences, notificationId=" + notificationId);
         
         // Notification does not exists
         if (optionsJSONString == null) {
@@ -528,10 +540,8 @@ public class LocalNotificationRequest {
 
             return notification;
         } catch (JSONException exception) {
-            Log.e(TAG, "Could not parse stored notification options to JSON" + 
-                ", notificationId=" + notificationId +
-                ", jsonString=" + optionsJSONString,
-                exception);
+            // Without the exception, its text contains the options
+            Log.e(TAG, "Could not parse stored notification options to JSON, notificationId=" + notificationId);
             return null;
         }
     }
@@ -834,22 +844,28 @@ public class LocalNotificationRequest {
      * Add an action to the builder.
      */
     private void addAction(NotificationCompat.Builder builder, Action action) {
-        // Route content tap to a transparent activity to avoid trampoline and still run plugin logic
-        Intent actionClickIntent = new Intent(context, ClickActivity.class)
+        // A button that only sends a request needs no window
+        boolean isBroadcast = !action.isLaunch() && HttpAction.isSending(options, action.getId());
+
+        // Route other taps to a transparent activity to avoid trampoline and still run plugin logic
+        Intent actionClickIntent = new Intent(context, isBroadcast ? ActionReceiver.class : ClickActivity.class)
             .putExtra(LocalNotificationRequest.EXTRA_ID, options.getId())
             .putExtra(Action.EXTRA_ID, action.getId())
-            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            .setFlags(isBroadcast ? Intent.FLAG_RECEIVER_FOREGROUND :
+                Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
 
-        PendingIntent actionClickPendingIntent = PendingIntent.getActivity(
-            context,
-            Manager.getRandomRequestCode(),
-            actionClickIntent,
-            // Input actions need FLAG_MUTABLE, otherwise it would give the error
-            // "PendingIntents attached to actions with remote inputs must be mutable"
-            (action.isInput() ? PendingIntent.FLAG_MUTABLE : PendingIntent.FLAG_IMMUTABLE) | PendingIntent.FLAG_UPDATE_CURRENT);
+        int requestCode = Manager.getRandomRequestCode();
+        // Input actions need FLAG_MUTABLE, otherwise it would give the error
+        // "PendingIntents attached to actions with remote inputs must be mutable"
+        int flags = (action.isInput() ? PendingIntent.FLAG_MUTABLE : PendingIntent.FLAG_IMMUTABLE) | PendingIntent.FLAG_UPDATE_CURRENT;
+
+        PendingIntent actionClickPendingIntent = isBroadcast ?
+            PendingIntent.getBroadcast(context, requestCode, actionClickIntent, flags) :
+            PendingIntent.getActivity(context, requestCode, actionClickIntent, flags);
 
         NotificationCompat.Action.Builder actionBuilder = new NotificationCompat.Action.Builder(
-                action.getIcon(), action.getTitle(), actionClickPendingIntent);
+                action.getIcon(), action.getTitle(), actionClickPendingIntent)
+            .setAuthenticationRequired(action.isAuthRequired());
 
         if (action.isInput()) actionBuilder.addRemoteInput(action.buildRemoteInput());
 

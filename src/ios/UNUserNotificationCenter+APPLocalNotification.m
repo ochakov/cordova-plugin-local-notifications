@@ -41,79 +41,73 @@ NSString * const kAPPGeneralCategory = @"GENERAL";
                                                                     intentIdentifiers:@[]
                                                                               options:UNNotificationCategoryOptionCustomDismissAction];
 
-    [self setNotificationCategories:[NSSet setWithObject:category]];
+    // Keep the action groups of earlier starts: replacing them would take the buttons
+    // from delivered and pending notifications until JavaScript registers them again.
+    // Called on the main thread at launch, so do not wait for the change here.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ [self addActionGroup:category]; });
 }
 
 /**
- * Add the specified category to the list of categories.
- * @param addCategory The category to add.
+ * Read, change and write the registered categories, one change after the other.
+ * UNUserNotificationCenter only offers get and set, so overlapping changes would get lost.
+ * Blocks until the change is done, so call it on a background thread.
+ * @param change Changes the groups by identifier and returns if they have to be written back.
  */
-- (void) addActionGroup:(UNNotificationCategory*)addCategory
+- (void) changeActionGroups:(BOOL (^)(NSMutableDictionary<NSString*, UNNotificationCategory*>* groups))change
 {
-    if (!addCategory) return;
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("de.appplant.localnotification.groups", DISPATCH_QUEUE_SERIAL); });
 
-    [self getNotificationCategoriesWithCompletionHandler:^(NSSet<UNNotificationCategory *> *categories) {
-        NSMutableSet* mutableCategories = [NSMutableSet setWithSet:categories];
-        
-        // Remove category first, if it already exists
-        for (UNNotificationCategory* category in mutableCategories)
-        {
-            if ([addCategory.identifier isEqualToString:category.identifier]) {
-                [mutableCategories removeObject:category];
-                break;
-            }
-        }
-        
-        NSLog(@"Adding action category: %@", addCategory.identifier);
-        [mutableCategories addObject:addCategory];
-        [self setNotificationCategories:mutableCategories];
+    dispatch_sync(queue, ^{
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        [self getNotificationCategoriesWithCompletionHandler:^(NSSet<UNNotificationCategory*>* categories) {
+            NSMutableDictionary* groups = [NSMutableDictionary dictionary];
+            for (UNNotificationCategory* category in categories) groups[category.identifier] = category;
+            if (change(groups)) [self setNotificationCategories:[NSSet setWithArray:groups.allValues]];
+            dispatch_semaphore_signal(done);
+        }];
+        dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+    });
+}
+
+/**
+ * Add the specified category, replacing one with the same identifier.
+ * @param category The category to add.
+ */
+- (void) addActionGroup:(UNNotificationCategory*)category
+{
+    if (!category) return;
+    [self changeActionGroups:^BOOL(NSMutableDictionary* groups) {
+        groups[category.identifier] = category;
+        return YES;
     }];
 }
 
 /**
- * Remove if the specified category does exist.
- * @param removeCategoryIdentifier The category id to remove.
+ * Remove the specified category.
+ * @param identifier The category id to remove.
  */
-- (void) removeActionGroup:(NSString*)removeCategoryIdentifier
+- (void) removeActionGroup:(NSString*)identifier
 {
-    [self getNotificationCategoriesWithCompletionHandler:^(NSSet<UNNotificationCategory *> *categories) {
-        NSMutableSet* mutableCategories = [NSMutableSet setWithSet:categories];
-        
-        for (UNNotificationCategory* category in mutableCategories)
-        {
-            if ([category.identifier isEqualToString:removeCategoryIdentifier]) {
-                [mutableCategories removeObject:category];
-                break;
-            }
-        }
-
-        [self setNotificationCategories:mutableCategories];
+    [self changeActionGroups:^BOOL(NSMutableDictionary* groups) {
+        [groups removeObjectForKey:identifier];
+        return YES;
     }];
 }
 
 /**
  * Check if the specified category does exist.
- * @param findCategoryIdentifier The category id to check for.
+ * @param identifier The category id to check for.
  * @return [ BOOL ]
  */
-- (BOOL) hasActionGroup:(NSString*)findCategoryIdentifier
+- (BOOL) hasActionGroup:(NSString*)identifier
 {
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
     __block BOOL found = NO;
-
-    [self getNotificationCategoriesWithCompletionHandler:^(NSSet<UNNotificationCategory *> *categories) {
-        for (UNNotificationCategory* category in categories)
-        {
-            if ([category.identifier isEqualToString:findCategoryIdentifier]) {
-                found = YES;
-                dispatch_semaphore_signal(semaphore);
-                break;
-            }
-        }
+    [self changeActionGroups:^BOOL(NSMutableDictionary* groups) {
+        found = groups[identifier] != nil;
+        return NO;
     }];
-    
-    dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
-    
     return found;
 }
 

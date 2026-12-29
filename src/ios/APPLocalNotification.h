@@ -53,4 +53,7 @@
 
 - (void) clearBadge:(CDVInvokedUrlCommand*)command;
 
+- (void) httpResults:(CDVInvokedUrlCommand*)command;
+- (void) clearHttpResults:(CDVInvokedUrlCommand*)command;
+
 @end

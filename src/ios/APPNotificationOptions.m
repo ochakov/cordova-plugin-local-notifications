@@ -235,8 +235,11 @@ static NSInteger WEEKDAYS[8] = { 0, 2, 3, 4, 5, 6, 7, 1 };
  */
 - (NSDictionary*) userInfo
 {
-    if (dict[@"updatedAt"] || dict[@"relativeTriggerDate"]) {
+    if (dict[@"updatedAt"] || dict[@"relativeTriggerDate"] || dict[@"http"]) {
         NSMutableDictionary* data = [dict mutableCopy];
+
+        // May contain a token, see APPNotificationHttp
+        [data removeObjectForKey:@"http"];
 
         [data removeObjectForKey:@"updatedAt"];
         [data removeObjectForKey:@"relativeTriggerDate"];
@@ -697,6 +700,6 @@ static NSInteger WEEKDAYS[8] = { 0, 2, 3, 4, 5, 6, 7, 1 };
  * String representation of this Object
  */
 - (NSString *)description {
-   return [NSString stringWithFormat: @"%@", dict];
+   return [NSString stringWithFormat: @"%@", self.userInfo];
 }
 @end

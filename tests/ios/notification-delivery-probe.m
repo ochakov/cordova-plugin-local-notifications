@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #import "APPNotificationOptions.h"
 #import "UNNotificationRequest+APPLocalNotification.h"
+#import "APPNotificationHttp.h"
 
 NSString * const kAPPGeneralCategory = @"APP_GENERAL";
 

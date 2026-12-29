@@ -35,6 +35,7 @@ import org.json.JSONException;
 
 import de.appplant.cordova.plugin.localnotification.LocalNotification;
 import de.appplant.cordova.plugin.localnotification.LocalNotificationRequest;
+import de.appplant.cordova.plugin.localnotification.http.HttpAction;
 import de.appplant.cordova.plugin.localnotification.util.AssetUtil;
 
 /**
@@ -110,6 +111,13 @@ public class Action {
     }
 
     /**
+     * If the device has to be unlocked before the action is performed. Since Android 12.
+     */
+    public boolean isAuthRequired() {
+        return actionOptionsJSON.optBoolean("needsAuth", false);
+    }
+
+    /**
      * Returns true if the action is of type input.
      */
     public boolean isInput() {
@@ -152,12 +160,14 @@ public class Action {
     public void handleClick(Intent intent, LocalNotificationRequest notification) {
         Log.d(TAG, "Handle action click, options=" + actionOptionsJSON);
 
+        // Get input data for action, if it is an input action
+        JSONObject input = getRemoteInputData(intent);
+
+        // First of all, so that nothing below can prevent it
+        HttpAction.send(context, notification.getOptions(), getId(), input == null ? null : input.optString("text"));
+
         // Fire action click event to JS
-        LocalNotification.fireEvent(
-            getId(),
-            notification,
-            // Get input data for action, if it is an input action
-            getRemoteInputData(intent));
+        LocalNotification.fireEvent(getId(), notification, input);
 
         // Clear notification from statusbar if it should not be ongoing
         // This will also remove the notification from the SharedPreferences

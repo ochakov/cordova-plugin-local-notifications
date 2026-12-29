@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0"
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        id="cordova-plugin-local-notification-tests"
+        version="1.0.0">
+    <name>LocalNotificationTests</name>
+    <description>Test-only plugin, see tests/in-app/README.md. Never ship it.</description>
+
+    <js-module src="www/tests.js" name="tests">
+        <runs />
+    </js-module>
+
+    <platform name="ios">
+        <config-file target="config.xml" parent="/*">
+            <feature name="LocalNotificationTests">
+                <param name="ios-package" value="APPLocalNotificationTests" />
+            </feature>
+        </config-file>
+        <header-file src="src/ios/APPLocalNotificationTests.h" />
+        <source-file src="src/ios/APPLocalNotificationTests.m" />
+    </platform>
+
+    <platform name="android">
+        <config-file target="res/xml/config.xml" parent="/*">
+            <feature name="LocalNotificationTests">
+                <param name="android-package" value="de.appplant.cordova.plugin.localnotification.tests.LocalNotificationTests" />
+                <param name="onload" value="true" />
+            </feature>
+        </config-file>
+        <source-file src="src/android/LocalNotificationTests.java" target-dir="src/de/appplant/cordova/plugin/localnotification/tests" />
+    </platform>
+</plugin>

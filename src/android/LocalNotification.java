@@ -63,6 +63,7 @@ import de.appplant.cordova.plugin.localnotification.Manager;
 import de.appplant.cordova.plugin.localnotification.LocalNotificationRequest;
 import de.appplant.cordova.plugin.localnotification.Options;
 import de.appplant.cordova.plugin.localnotification.action.ActionGroup;
+import de.appplant.cordova.plugin.localnotification.http.HttpAction;
 import de.appplant.cordova.plugin.localnotification.util.AssetUtil;
 import de.appplant.cordova.plugin.localnotification.util.CallbackContextUtil;
 
@@ -104,6 +105,7 @@ public class LocalNotification extends CordovaPlugin {
         LocalNotification.weakReferenceCordovaWebView = new WeakReference<CordovaWebView>(webView);
         // Create shared direcotry for assets
         new AssetUtil(getContext()).getSharedDirectory().mkdir();
+        cordova.getThreadPool().execute(() -> HttpAction.enqueuePending(getContext()));
     }
 
     /**
@@ -146,7 +148,8 @@ public class LocalNotification extends CordovaPlugin {
      */
     @Override
     public boolean execute(final String action, final JSONArray args, final CallbackContext callbackContext) throws JSONException {
-        Log.d(TAG, "execute, action=" + action + ", args=" + args);
+        // Without the arguments, the http option may contain a token
+        Log.d(TAG, "execute, action=" + action);
 
         if (action.equals("launch")) {
             launch(callbackContext);
@@ -205,6 +208,11 @@ public class LocalNotification extends CordovaPlugin {
                     getUnusedAppRestrictionsStatus(callbackContext);
                 } else if (action.equals("openManageUnusedAppRestrictions")) {
                     openManageUnusedAppRestrictions(callbackContext);
+                } else if (action.equals("httpResults")) {
+                    callbackContext.success(HttpAction.getResults(getContext()));
+                } else if (action.equals("clearHttpResults")) {
+                    HttpAction.clearResults(getContext());
+                    callbackContext.success();
                 }
             }
         });
@@ -347,7 +355,7 @@ public class LocalNotification extends CordovaPlugin {
                 scheduled = notification.scheduleNext();
             } catch (Exception e) {
                 // Invalid channel/group configuration, channel limits, or denied alarm/sound access.
-                Log.e(TAG, "Could not schedule notification, options=" + options, e);
+                Log.e(TAG, "Could not schedule notification, id=" + (options == null ? null : options.opt("id")), e);
                 callbackContext.error(e.getMessage());
                 return;
             }
@@ -439,8 +447,7 @@ public class LocalNotification extends CordovaPlugin {
                 notification = getManager().update(notificationId, updateOptions);
             } catch (Exception e) {
                 // Reposting a delivered notification can fail in NotificationManager.notify().
-                Log.e(TAG, "Could not update notification, notificationId=" + notificationId
-                    + ", updates=" + updateOptions, e);
+                Log.e(TAG, "Could not update notification, notificationId=" + notificationId, e);
                 callbackContext.error(e.getMessage());
                 return;
             }
@@ -556,7 +563,7 @@ public class LocalNotification extends CordovaPlugin {
         LocalNotificationRequest notification = LocalNotificationRequest.getFromSharedPreferences(getContext(), args.optInt(0));
 
         if (notification != null) {
-            callbackContext.success(notification.getOptions().getJSON());
+            callbackContext.success(notification.getOptions().getPublicJSON());
         } else {
             callbackContext.success();
         }
@@ -588,7 +595,7 @@ public class LocalNotification extends CordovaPlugin {
         ArrayList<JSONObject> options = new ArrayList<JSONObject>();
 
         for (LocalNotificationRequest notification : notifications) {
-            options.add(notification.getOptions().getJSON());
+            options.add(notification.getOptions().getPublicJSON());
         }
 
         callbackContext.success(new JSONArray(options));

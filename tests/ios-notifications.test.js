@@ -14,7 +14,8 @@ test('iOS native triggers and notification delegate ownership', { skip: process.
     const source = fs.readFileSync(path.join(ios, 'APPLocalNotification.m'), 'utf8');
     const methods = ['- (BOOL) isPluginNotification:',
         '- (void) userNotificationCenter:(UNUserNotificationCenter *)center\n        willPresentNotification:',
-        '- (void) userNotificationCenter:(UNUserNotificationCenter *)center\n didReceiveNotificationResponse:'];
+        '- (void) userNotificationCenter:(UNUserNotificationCenter *)center\n didReceiveNotificationResponse:',
+        '- (void) fireEventsForResponse:'];
     const extracted = methods.map(signature => {
         const start = source.indexOf(signature);
         assert.notEqual(start, -1, `Missing production method: ${signature}`);
@@ -38,6 +39,7 @@ test('iOS native triggers and notification delegate ownership', { skip: process.
         `-fmodules-cache-path=${path.join(tmp, 'modules')}`, '-framework', 'Foundation',
         '-framework', 'UserNotifications', '-framework', 'CoreLocation', '-I', ios, '-I', tmp,
         path.join(tmp, 'APPNotificationOptions.m'), path.join(ios, 'UNNotificationRequest+APPLocalNotification.m'),
+        path.join(ios, 'APPNotificationHttp.m'),
         path.join(root, 'tests/ios/notification-delivery-probe.m'), '-o', binary], { encoding: 'utf8' });
     assert.equal(compile.status, 0, compile.stderr);
     const run = spawnSync(binary, [], { encoding: 'utf8' });

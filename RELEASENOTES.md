@@ -1,5 +1,21 @@
 # Release Notes
 
+## 1.3.0
+
+**Features:**
+
+- feat: send a request to a server when an action button is tapped, without opening the app: option `http`, event `http`, `getHttpResults()` and `clearHttpResults()`
+- feat(android): support `needsAuth` for actions
+
+**Fixes:**
+
+- fix: accept dates of another frame, as a GWT client creates them, in triggers
+- fix(ios): keep the action groups of earlier app starts, so that the buttons of delivered notifications survive a restart of the app
+- fix(ios): do not lose action groups that are added at the same time
+- fix(ios): `hasActions()` answers for an unknown group instead of blocking a thread forever
+- fix(ios): deliver the event of a notification that started the app, also if iOS delivers it before the plugin exists
+- fix(android): do not crash if the action group of a tapped button was removed
+
 ## 1.2.7
 
 **Fixes:**

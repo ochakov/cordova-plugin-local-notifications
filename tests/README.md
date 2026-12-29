@@ -76,3 +76,56 @@ The `version` script synchronizes the other files from `package.json`. Review an
 On macOS with Xcode command line tools, `ios-notifications.test.js` compiles the production date/time option code and the production notification delegate methods against Apple's Foundation and UserNotifications frameworks. It checks real native trigger dates, immediate requests, subsecond scheduling, dates that become due before native submission, and repeating calendar behavior. Notification wrappers and a second delegate simulate local, foreign, and push requests to check ownership, presentation flags, events, and exactly one completion, including missing optional delegate methods. The unrelated iOS-only location method is replaced by a failing stub for the macOS probe; location delivery is not exercised. Other platforms skip this native probe.
 
 These are native logic checks, not a device UI test of banners, sound, permission dialogs, or another specific push plugin.
+
+## Requests From Action Buttons
+
+These tests cover the `http` option. The first three run with `npm test`:
+
+| File | What it runs | Needs |
+|---|---|---|
+| `http-option.test.js` | the JavaScript API: validation before anything is scheduled, the string that native code gets, dates of another frame, no token in the log, results and the `http` event | Node.js |
+| `android-http-action.test.js` | `HttpAction`, `HttpActionSender` and `HttpActionWorker` on the JVM against a local HTTP server, with small doubles for Android and WorkManager | a JDK and the sources of an Android platform (`sdkmanager "sources;android-36"`), otherwise skipped |
+| `ios-http-action.test.js` | `APPNotificationHttp`, compiled for macOS, against a local HTTP server: answers, retries, redirects, expiry, a server that is down, a store that cannot be read yet, foreign notifications | macOS with the Xcode command line tools, otherwise skipped |
+
+A skipped test is not a passed test: look for `skipped 0` at the end of the output.
+
+### In-App Tests
+
+`in-app/` tests the plugin inside a real app, in the page of its real web client, by tapping the buttons of real notifications. It contains a test-only plugin (`cordova-plugin-local-notification-tests`) with the JavaScript tests, a mock server, and a driver for each platform. **Never add the test plugin to an app that you distribute.** It does nothing until a driver starts the app.
+
+Build the test app. This makes a throwaway copy of the project, adds this version of the plugin and the test plugin to the copy, switches off Firebase Analytics and Crashlytics there, and prints the path of the app:
+
+```sh
+zsh tests/in-app/make-app.sh <project> <directory> android          # debug build
+zsh tests/in-app/make-app.sh <project> <directory> android-release  # R8 build, signed with the debug key
+zsh tests/in-app/make-app.sh <project> <directory> ios              # simulator build
+```
+
+Run it on an emulator or a phone, or on a booted simulator. On an emulator with the Play Store switch the store off first, with `adb shell pm disable-user --user 0 com.android.vending`: in the first minutes it updates Google's apps, and that can fill the storage in the middle of a test. On a new simulator run `--only test1ApiInsideTheRunningClient` first, because it taps "Allow", and then restart the simulator. Without this iOS 27.2 can reject every notification with "Source is not authorized", although the user has allowed them. That is not caused by the app.
+
+```sh
+node tests/in-app/run-android.js --serial emulator-5554 --app <apk> --out <directory>
+node tests/in-app/run-ios.js --udid <simulator> --app <app> --out <directory>
+```
+
+The defaults are for the Patrol-IT app. For another app pass `--package` (Android) or `--bundle` (iOS), `--host` (the host of the page) and `--ready` (a CSS selector that exists once the client runs). `--only <test>` runs a single test and can be repeated. The mock server uses the ports 8787 and 8788.
+
+| Android | iOS | What it proves |
+|---|---|---|
+| `api` | `test1ApiInsideTheRunningClient` | the JavaScript tests of `in-app/www/tests.js` pass inside the client |
+| `background` | `test2ButtonWhileTheAppIsInTheBackground` | the button sends and the app stays in the background, also after `update()`; the page gets its events |
+| `killed` | `test3ButtonAfterTheAppWasTerminated` | the button sends after the system ended the process, the next start knows the result and does not send again |
+| `scheduled` | (all of them) | the notification comes and its button works although the process ended before it was due |
+| `opens` | `test4OpeningButtonAfterTheAppWasTerminated` | a button with `launch: true` sends and opens the app at once, also if the server is slow; JavaScript gets the event of the button and the result |
+| `text` | `test5TextInputAfterTheAppWasTerminated` | the text of an input action is sent |
+| `offline` | `test6ServerIsBackLater` | without a network (Android) or a server (iOS) the request waits and is then sent once |
+| `retry` | | a 503 is tried again with the same request id |
+| `interrupted` | | stopped by the user ("Force stop") while it sends, the app rests until its next start and then sends the same request again |
+| `closed` | `test7ButtonAfterTheUserSwipedTheAppAway` | the button works after the user closed the app |
+| `restricted` | | the button works with the battery setting "Restricted" |
+| `locked` | | the button works on the lock screen, and the device stays locked |
+| `needsAuth` | | with `needsAuth: true` nothing is sent before the device was unlocked |
+
+Every Android test also fails if the token of the request shows up in the log of the phone. A failed Android test leaves a screenshot in `--out`, iOS leaves `xcodebuild.log`; both leave `server-log.json` with everything that the server got. An entry `earlier` in it is a request of a test before: the app ended while the request was running, so it came again. To add a JavaScript test, add a function to `apiTests` in `in-app/www/tests.js`; it runs on both platforms without a change of the drivers.
+
+Not covered: a real iPhone (a simulator does not suspend and end apps the way a phone does), a tap after iOS started the app for a location event, the battery savers of phone manufacturers, and clients that are logged in.

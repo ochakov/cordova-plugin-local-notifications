@@ -26,4 +26,7 @@ dependencies {
     // Needed for getUnusedAppRestrictionsStatus:
     // - Class ListenableFuture
     implementation("com.google.guava:guava:33.4.0-android")
+
+    // Sends the requests of notification buttons, see http/HttpAction.java
+    implementation("androidx.work:work-runtime:2.10.0")
 }

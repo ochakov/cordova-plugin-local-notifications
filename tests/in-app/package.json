@@ -1,0 +1,8 @@
+{
+  "name": "cordova-plugin-local-notification-tests",
+  "version": "1.0.0",
+  "description": "Test-only plugin: runs JavaScript tests inside the page of the real app. Never ship it.",
+  "private": true,
+  "cordova": { "id": "cordova-plugin-local-notification-tests", "platforms": ["android", "ios"] },
+  "license": "Apache 2.0"
+}

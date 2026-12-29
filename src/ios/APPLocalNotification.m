@@ -25,6 +25,7 @@
 #import "APPNotificationContent.h"
 #import "APPNotificationOptions.h"
 #import "APPNotificationCategory.h"
+#import "APPNotificationHttp.h"
 #import "UNUserNotificationCenter+APPLocalNotification.h"
 #import "UNNotificationRequest+APPLocalNotification.h"
 
@@ -60,6 +61,40 @@
     [_center registerGeneralNotificationCategory];
 
     [self monitorAppStateChanges];
+    [self observeHttpResults];
+
+    // Taps that iOS delivered before this instance existed. Their requests are already under way.
+    for (UNNotificationResponse* response in [[APPNotificationHttp sharedInstance] takeEarlyResponses]) {
+        [self fireEventsForResponse:response];
+    }
+}
+
+/** Tell JavaScript when the request of a tapped button was sent or finally failed. */
+- (void) observeHttpResults
+{
+    __weak APPLocalNotification* weakSelf = self;
+    [[NSNotificationCenter defaultCenter] addObserverForName:APPNotificationHttpDidFinishNotification
+                                                      object:nil queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification* e) {
+        [weakSelf fireEvent:@"http" notification:NULL data:[e.userInfo mutableCopy]];
+    }];
+}
+
+- (void) httpResults:(CDVInvokedUrlCommand*)command
+{
+    [self.commandDelegate runInBackground:^{
+        [self.commandDelegate sendPluginResult:[CDVPluginResult resultWithStatus:CDVCommandStatus_OK
+                                                                  messageAsArray:[[APPNotificationHttp sharedInstance] results]]
+                                    callbackId:command.callbackId];
+    }];
+}
+
+- (void) clearHttpResults:(CDVInvokedUrlCommand*)command
+{
+    [self.commandDelegate runInBackground:^{
+        [[APPNotificationHttp sharedInstance] clearResults];
+        [self execCallback:command];
+    }];
 }
 
 /**
@@ -436,7 +471,7 @@
     APPNotificationContent* content = [[APPNotificationContent alloc] initWithOptions:options];
     UNNotificationRequest* request = content.request;
     NSString* event = [request wasUpdated] ? @"update" : @"add";
-    NSLog(@"Schedule notification, event=%@, trigger=%@, options=%@", event, request.trigger, options);
+    NSLog(@"Schedule notification, event=%@, trigger=%@, options=%@", event, request.trigger, content.options.userInfo);
     [_center addNotificationRequest:request withCompletionHandler:^(NSError* error) {
         if (error) {
             NSString* context = [NSString stringWithFormat:@"%@ notificationId=%@",
@@ -561,6 +596,14 @@
         return;
     }
 
+    [self fireEventsForResponse:response];
+    [[APPNotificationHttp sharedInstance] handleResponse:response completionHandler:handler];
+}
+
+/** Record the launch details and fire the events for a response to a local notification. */
+- (void) fireEventsForResponse:(UNNotificationResponse*)response
+{
+    UNNotificationRequest* toast = response.notification.request;
     NSString* action = response.actionIdentifier;
     NSString* event = action;
 
@@ -587,7 +630,6 @@
     }
 
     [self fireEvent:event notification:toast data:data];
-    handler();
 }
 
 #pragma mark -

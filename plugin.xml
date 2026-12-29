@@ -25,7 +25,7 @@
 <plugin xmlns="http://apache.org/cordova/ns/plugins/1.0"
         xmlns:android="http://schemas.android.com/apk/res/android"
         id="cordova-plugin-local-notification"
-        version="1.2.7">
+        version="1.3.0">
 
     <name>LocalNotification</name>
 
@@ -67,6 +67,9 @@
 
         <header-file src="src/ios/APPNotificationContent.h" />
         <source-file src="src/ios/APPNotificationContent.m" />
+
+        <header-file src="src/ios/APPNotificationHttp.h" />
+        <source-file src="src/ios/APPNotificationHttp.m" />
 
         <header-file src="src/ios/APPNotificationOptions.h" />
         <source-file src="src/ios/APPNotificationOptions.m" />
@@ -146,6 +149,11 @@
                 android:name="de.appplant.cordova.plugin.localnotification.receiver.TriggerReceiver"
                 android:exported="false" />
 
+            <!-- Button that sends a request without opening the app -->
+            <receiver
+                android:name="de.appplant.cordova.plugin.localnotification.receiver.ActionReceiver"
+                android:exported="false" />
+
             <!-- Notification cleared by the user -->
             <receiver
                 android:name="de.appplant.cordova.plugin.localnotification.receiver.ClearReceiver"
@@ -198,6 +206,22 @@
         <source-file
             src="src/android/ClickActivity.java"
             target-dir="src/de/appplant/cordova/plugin/localnotification" />
+
+        <source-file
+            src="src/android/http/HttpAction.java"
+            target-dir="src/de/appplant/cordova/plugin/localnotification/http" />
+
+        <source-file
+            src="src/android/http/HttpActionSender.java"
+            target-dir="src/de/appplant/cordova/plugin/localnotification/http" />
+
+        <source-file
+            src="src/android/http/HttpActionWorker.java"
+            target-dir="src/de/appplant/cordova/plugin/localnotification/http" />
+
+        <source-file
+            src="src/android/receiver/ActionReceiver.java"
+            target-dir="src/de/appplant/cordova/plugin/localnotification/receiver" />
 
         <source-file
             src="src/android/receiver/ClearReceiver.java"
