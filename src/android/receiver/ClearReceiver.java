@@ -47,7 +47,7 @@ public class ClearReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         Log.d(TAG, "Notification cleared, extras=" + intent.getExtras());
-        LocalNotificationRequest notification = LocalNotificationRequest.getFromSharedPreferences(context, intent.getIntExtra(LocalNotificationRequest.EXTRA_ID, -1));
+        LocalNotificationRequest notification = LocalNotificationRequest.getShown(context, intent.getIntExtra(LocalNotificationRequest.EXTRA_ID, -1));
 
         // Notification not found for id in SharedPreferences
         if (notification == null) {

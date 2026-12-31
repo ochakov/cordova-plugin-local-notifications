@@ -73,6 +73,8 @@ public class LocalNotificationRequest {
  public String getSharedPreferencesKeyOccurrence(){return id+"occurrence";}
  public String getSharedPreferencesKeyTriggerBaseDate(){return id+"base";}
  public String getSharedPreferencesKeyTriggerDate(){return id+"date";}
+ public String getSharedPreferencesKeyPending(){return id+"pending";}
+ public String getSharedPreferencesKeyShown(){return id+"shown";}
  public static class Handler {final Date due;final boolean last;Handler(Long d,boolean l){due=d==null?null:new Date(d);last=l;}
  public Date getTriggerDate(){return due;}public boolean isLastOccurrence(){return last;}}
  public static class Options {final String channel;Options(String c){channel=c;}
@@ -108,7 +110,7 @@ public class RestoreReceiverTest {
  LocalNotificationRequest afterFailure=new LocalNotificationRequest(2009,future,true,"enabled");
  Collections.addAll(list,futureBlocked,recurring,missed,missing,grouped,unreadable,noDate,failure,afterFailure);
  run(list,Intent.ACTION_MY_PACKAGE_REPLACED);
- check(Manager.prefs.removed.size()==1002*4,"Wrong cleanup keys");check(Manager.prefs.applies==1,"Cleanup not batched");
+ check(Manager.prefs.removed.size()==1002*6,"Wrong cleanup keys");check(Manager.prefs.applies==1,"Cleanup not batched");
  for(int i=0;i<1001;i++)check(list.get(i).scheduled==0,"Expired blocked request restored");
  check(grouped.scheduled==0,"Blocked group request restored");
  for(LocalNotificationRequest n:Arrays.asList(futureBlocked,recurring,missed,missing,unreadable,noDate,afterFailure)){

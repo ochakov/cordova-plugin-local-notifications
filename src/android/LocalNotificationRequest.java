@@ -51,6 +51,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import static android.app.PendingIntent.FLAG_CANCEL_CURRENT;
@@ -245,6 +246,8 @@ public class LocalNotificationRequest {
         // Store notification data for restoration
         // Needed for ClickActivity and ClearReceiver
         storeInSharedPreferences();
+        // Until show(). Another one with this id can still be on the screen, see getShown()
+        Manager.getSharedPreferences(context).edit().putBoolean(getSharedPreferencesKeyPending(), true).apply();
 
         if (!triggerDate.after(new Date())) {
             // Direct delivery bypasses AlarmManager's PendingIntent replacement.
@@ -310,6 +313,9 @@ public class LocalNotificationRequest {
     public void show(boolean isUpdate) {
         Log.d(TAG, "Show notification, options=" + options + ", isUpdate=" + isUpdate);
 
+        SharedPreferences preferences = Manager.getSharedPreferences(context);
+        if (!isUpdate) preferences.edit().remove(getSharedPreferencesKeyPending()).apply();
+
         NotificationCompat.Builder builder = getBuilder(isUpdate);
 
         // Notification should be silent
@@ -317,6 +323,8 @@ public class LocalNotificationRequest {
             Log.d(TAG, "Notification is silent, don't show it");
             return;
         }
+
+        preferences.edit().putString(getSharedPreferencesKeyShown(), options.getJSON().toString()).apply();
 
         // Turn the screen on
         PowerManager.WakeLock wakeLock = options.isAndroidWakeUpScreen() ? Manager.wakeUpScreen(context) : null;
@@ -395,10 +403,13 @@ public class LocalNotificationRequest {
 
         // Clear the notification from the statusbar if posted
         NotificationManagerCompat.from(context).cancel(LocalNotification.getAppName(context), getId());
-
-        // If it is the last occurrence remove the notification from SharedPreferences
-        if (triggerhandler.isLastOccurrence()) {
+        // If it is the last occurrence remove the notification from SharedPreferences, but not if it is still to come:
+        // the last repetition, or the next notification that schedule() has stored under the same id
+        SharedPreferences preferences = Manager.getSharedPreferences(context);
+        if (triggerhandler.isLastOccurrence() && !preferences.getBoolean(getSharedPreferencesKeyPending(), false)) {
             removeFromSharedPreferences();
+        } else {
+            preferences.edit().remove(getSharedPreferencesKeyShown()).apply();
         }
 
         // Inform WebView about the clearing
@@ -414,18 +425,19 @@ public class LocalNotificationRequest {
      * So update the notification without actions and clear it after a delay, because the update needs a
      * little bit time to complete. To be compatible with Android 7, this is done with a Handler.
      * Since Android 8, this could be handled with the property androidTimeoutAfter.
+     * This is not stored, because the next repetition needs its actions.
      */
     public void clearAfterInput() {
-        try {
-            update(new JSONObject("{\"actions\": null}"));
-        } catch (JSONException e) {
-            Log.e(TAG, "Failed to update notification", e);
-            return;
+        NotificationCompat.Builder builder = getType() == Type.TRIGGERED ? getBuilder(true) : null;
+        if (builder != null) {
+            NotificationManagerCompat.from(context).notify(
+                LocalNotification.getAppName(context), getId(), builder.clearActions().build());
         }
+        SharedPreferences preferences = Manager.getSharedPreferences(context);
+        String answered = preferences.getString(getSharedPreferencesKeyShown(), null);
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            // schedule() or a push can have replaced it by now, for example with the reaction of the server to the answer
-            String stored = Manager.getSharedPreferences(context).getString(getSharedPreferencesKeyOptions(), null);
-            if (stored == null || stored.equals(options.getJSON().toString())) clear();
+            // schedule() or a push can have shown another one by now, for example the reaction of the server to the answer
+            if (Objects.equals(answered, preferences.getString(getSharedPreferencesKeyShown(), null))) clear();
         }, 500);
     }
 
@@ -443,7 +455,6 @@ public class LocalNotificationRequest {
 
         // Clear the notification from the status bar if posted
         NotificationManagerCompat.from(context).cancel(LocalNotification.getAppName(context), getId());
-
         // Inform WebView about the canceling
         if (LocalNotification.isAppRunning()) LocalNotification.fireEvent("cancel", this);
     }
@@ -518,7 +529,29 @@ public class LocalNotificationRequest {
         .remove(getSharedPreferencesKeyOccurrence())
         .remove(getSharedPreferencesKeyTriggerBaseDate())
         .remove(getSharedPreferencesKeyTriggerDate())
+        .remove(getSharedPreferencesKeyPending())
+        .remove(getSharedPreferencesKeyShown())
         .apply();
+    }
+
+    /**
+     * Gets the notification that is on the screen. schedule() may already have stored the next one under the same id,
+     * which must neither be answered nor removed together with this one.
+     * @return null if there is none
+     */
+    public static LocalNotificationRequest getShown(Context context, int notificationId) {
+        SharedPreferences preferences = Manager.getSharedPreferences(context);
+        LocalNotificationRequest stored = getFromSharedPreferences(context, notificationId);
+        if (stored == null || !preferences.getBoolean(stored.getSharedPreferencesKeyPending(), false)) return stored;
+
+        try {
+            String shown = preferences.getString(stored.getSharedPreferencesKeyShown(), null);
+            return shown == null ? null : new LocalNotificationRequest(context, new JSONObject(shown));
+        } catch (JSONException exception) {
+            // Without the exception, its text contains the options
+            Log.e(TAG, "Could not parse the options of the shown notification, notificationId=" + notificationId);
+            return null;
+        }
     }
 
     /**
@@ -611,6 +644,20 @@ public class LocalNotificationRequest {
 
     public String getSharedPreferencesKeyTriggerDate() {
         return options.getId() + "_triggerDate";
+    }
+
+    /**
+     * If the stored notification has not been shown yet.
+     */
+    public String getSharedPreferencesKeyPending() {
+        return options.getId() + "_pending";
+    }
+
+    /**
+     * The options of the notification that is on the screen.
+     */
+    public String getSharedPreferencesKeyShown() {
+        return options.getId() + "_shown";
     }
 
     /**

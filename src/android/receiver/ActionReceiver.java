@@ -31,7 +31,7 @@ public class ActionReceiver extends BroadcastReceiver {
         int notificationId = intent.getIntExtra(LocalNotificationRequest.EXTRA_ID, -1);
         String actionId = intent.getStringExtra(Action.EXTRA_ID);
         LocalNotificationRequest notification =
-            LocalNotificationRequest.getFromSharedPreferences(context.getApplicationContext(), notificationId);
+            LocalNotificationRequest.getShown(context.getApplicationContext(), notificationId);
 
         if (notification == null || actionId == null) {
             Log.w(TAG, "Notification data not found, id=" + notificationId);

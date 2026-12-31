@@ -50,7 +50,7 @@ public class ClickActivity extends Activity {
         int notificationId = intent.getIntExtra(LocalNotificationRequest.EXTRA_ID, -1);
         // Get the clicked action id, if an action was clicked, otherwise it is null
         String actionId = intent.getStringExtra(Action.EXTRA_ID);
-        LocalNotificationRequest notification = LocalNotificationRequest.getFromSharedPreferences(getApplicationContext(), notificationId);
+        LocalNotificationRequest notification = LocalNotificationRequest.getShown(getApplicationContext(), notificationId);
 
         // Check if the notification data is available
         // Normally it should be available, but in some cases it isn't

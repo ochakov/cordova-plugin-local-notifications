@@ -151,12 +151,14 @@ public class RestoreReceiver extends BroadcastReceiver {
         return !enabled;
     }
 
-    /** Queue all four lifecycle keys for removal; the caller applies the editor once. */
+    /** Queue all keys of the notification for removal; the caller applies the editor once. */
     private void removeStoredNotification(SharedPreferences.Editor editor, LocalNotificationRequest notification) {
         editor.remove(notification.getSharedPreferencesKeyOptions())
             .remove(notification.getSharedPreferencesKeyOccurrence())
             .remove(notification.getSharedPreferencesKeyTriggerBaseDate())
-            .remove(notification.getSharedPreferencesKeyTriggerDate());
+            .remove(notification.getSharedPreferencesKeyTriggerDate())
+            .remove(notification.getSharedPreferencesKeyPending())
+            .remove(notification.getSharedPreferencesKeyShown());
     }
 
     /** A failure restoring one request must not prevent restoration of the following ones. */
