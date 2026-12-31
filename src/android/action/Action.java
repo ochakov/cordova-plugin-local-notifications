@@ -117,6 +117,14 @@ public class Action {
     }
 
     /**
+     * If the button should be highlighted, because it performs a destructive task. Only in the window of the option
+     * popup, Android offers nothing like this for the buttons in the notification.
+     */
+    public boolean isDecline() {
+        return actionOptionsJSON.optString("ui").equals("decline");
+    }
+
+    /**
      * Returns true if the action is of type input.
      */
     public boolean isInput() {
@@ -157,6 +165,16 @@ public class Action {
     }
 
     public void handleClick(Intent intent, LocalNotificationRequest notification) {
+        answer(intent, notification);
+
+        // Launch the app if required
+        if (isLaunch()) LocalNotification.launchApp(context);
+    }
+
+    /**
+     * Everything that the action does except opening the app: request, event and removing the notification.
+     */
+    public void answer(Intent intent, LocalNotificationRequest notification) {
         Log.d(TAG, "Handle action click, options=" + actionOptionsJSON);
 
         // Get input data for action, if it is an input action
@@ -178,9 +196,6 @@ public class Action {
                 notification.clear();
             }
         }
-
-        // Launch the app if required
-        if (isLaunch()) LocalNotification.launchApp(context);
     }
 
     /**

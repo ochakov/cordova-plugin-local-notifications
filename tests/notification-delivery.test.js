@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 
 function load(platform) {
-    const plugin = {}, calls = [];
+    const plugin = {}, calls = [], warnings = [];
     let now = 1800000000000;
     class Clock extends Date {
         constructor(...args) { super(...(args.length ? args : [now])); }
@@ -13,7 +13,7 @@ function load(platform) {
     }
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../www/local-notification.js'), 'utf8'), {
         exports: plugin, device: { platform }, Date: Clock,
-        console: { log() {}, warn() {}, error() {} },
+        console: { log() {}, warn(text) { warnings.push(text); }, error() {} },
         require(name) {
             if (name === 'cordova/channel') return new Proxy({}, { get: () => ({ subscribe() {} }) });
             assert.equal(name, 'cordova/exec');
@@ -25,7 +25,7 @@ function load(platform) {
     });
     plugin._defaults = Object.assign({}, plugin._commonOptions,
         platform === 'Android' ? plugin._androidSpecificOptions : plugin._iOSSpecificOptions);
-    return { plugin, calls, now, advance(ms) { now += ms; } };
+    return { plugin, calls, warnings, now, advance(ms) { now += ms; } };
 }
 
 for (const platform of ['Android', 'iOS']) {
@@ -69,6 +69,14 @@ for (const platform of ['Android', 'iOS']) {
         assert.deepEqual(Array.from(sent, item => item.id), [1, 3]);
         assert.equal(sent[0].trigger.at, platform === 'Android' ? now + 60000 : undefined);
         assert.deepEqual(trigger, { at: now + 1000 });
+    });
+
+    test(`${platform}: the option popup is off by default and reaches native code`, async () => {
+        const { plugin, calls, warnings } = load(platform);
+        await plugin.schedule([{ id: 1 }, { id: 2, popup: true }]);
+        const sent = calls.find(call => call.action === 'schedule').args;
+        assert.deepEqual(Array.from(sent, item => item.popup), [false, true]);
+        assert.deepEqual(warnings, []);
     });
 
     test(`${platform}: a text update leaves the stored trigger intact`, async () => {

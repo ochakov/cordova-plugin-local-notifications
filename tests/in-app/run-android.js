@@ -48,9 +48,18 @@ function launch(suite, more) {
 
 const pid = () => { try { return shell(`pidof ${args.package}`).trim(); } catch (e) { return ''; } };
 // The second name is the one of Android 9 and older
-const isInFront = () => /(topResumedActivity=|mResumedActivity: ).*/.exec(shell('dumpsys activity activities'))?.[0].includes(args.package) || false;
+const front = () => /(?:topResumedActivity=|mResumedActivity: )\S+ \S+ ([^ }]+)/.exec(shell('dumpsys activity activities'))?.[1] || '';
+const isInFront = () => front() === `${args.package}/.MainActivity`;
+/** Whether the activity with the WebView lives, also in the background. Without its process Android lists it with app=null. */
+const isAppRunning = () => shell('dumpsys activity activities').split('* Hist ')
+    .some(record => record.split('\n')[0].includes(`${args.package}/.MainActivity`) && record.includes(' app=ProcessRecord'));
+/** The window that the option popup opens. */
+const isPopup = () => front() === `${args.package}/de.appplant.cordova.plugin.localnotification.PopupActivity`;
 const isOffline = () => /Active default network: none/.test(shell('dumpsys connectivity'));
 const isLocked = () => /mDreamingLockscreen=true|isKeyguardShowing=true/.test(shell('dumpsys window'));
+/** Until Android 9 the lock screen asks for the PIN before it opens anything, so the device is unlocked when the window appears. */
+const asksPinFirst = () => Number(shell('getprop ro.build.version.sdk')) < 29;
+const enterPin = () => shell(`input text ${PIN}; input keyevent KEYCODE_ENTER`);
 const home = () => shell('input keyevent KEYCODE_HOME');
 
 /** Start the app and let the page schedule a notification with buttons. */
@@ -84,12 +93,20 @@ async function tapNode(what, match, seconds = 20) {
 }
 
 /** Type an answer into the test notification and send it. */
-async function reply(text) {
+async function reply(text, number) {
     await tap('Reply');
     await sleep(1500);
     shell(`input text ${text.replaceAll(' ', '%s')}`);
     await tapNode('send button', node => /^send$/i.test(node.description) || /remote_input_send/.test(node.id));
-    equal((await expectAnswer('ACT_TEXT')).text, text, 'text');
+    equal((await expectAnswer('ACT_TEXT', 30, number)).text, text, 'text');
+}
+
+/** The user swipes the test notification away. */
+async function dismiss() {
+    shell('cmd statusbar expand-notifications');
+    const { x, y } = await until('notification', 20, () => nodes().find(node => node.text === 'Are you OK?'));
+    shell(`input swipe ${x} ${y} ${x + 700} ${y} 150`);
+    await until('notification gone', 10, () => !isShown());
 }
 
 /** Set a PIN, lock the device and wake it up again, so that the lock screen shows. */
@@ -130,6 +147,25 @@ async function tap(button, isLocked = false) {
     });
 }
 
+/** Tap the test notification itself, not one of its buttons, and wait for the window. Resolves with the texts in it. */
+async function openPopup(isLocked = false) {
+    if (!isLocked) shell('cmd statusbar expand-notifications');
+    await sleep(1000);
+    const isTitle = node => node.text === 'Are you OK?';
+    const { x, y } = await until('notification', 30, () => nodes().find(isTitle));
+    // The lock screen answers the first tap with "Tap again to open"
+    shell(`input tap ${x} ${y}${isLocked ? `; input tap ${x} ${y}` : ''}`);
+    if (isLocked && asksPinFirst()) {
+        await sleep(2000);
+        assert(!isPopup(), 'the window did not wait for the PIN');
+        enterPin();
+    }
+    await until('window', 20, isPopup);
+    return until('texts of the window', 20, () => { const all = nodes(); return all.some(isTitle) && all.map(node => node.text).filter(Boolean); });
+}
+
+const tapInPopup = button => tapNode(`${button} in the window`, node => node.text === button);
+
 const answers = () => server.log.filter(entry => entry.type === 'answer');
 
 /** Whoever connects the phone to a computer can read the log of all apps. */
@@ -138,8 +174,9 @@ function expectNoTokenInLog(since) {
     assert(!lines.length, `the token is in the log: ${lines[0]}`);
 }
 
-async function expectAnswer(action, seconds = 30) {
-    const { data, headers } = await server.until('answer', seconds);
+/** @param number of the question, if the page asks a series of them */
+async function expectAnswer(action, seconds = 30, number) {
+    const { data, headers } = await server.until('answer', seconds, entry => !number || entry.data.body.number === number);
     equal(data.action, action, 'action');
     equal(data.platform, 'Android', 'platform');
     equal(headers.authorization, `Bearer ${TOKEN}`, 'Authorization');
@@ -215,6 +252,15 @@ async function swipeAway() {
     await until('process ended', 20, () => !pid());
 }
 
+/** Without exact alarms a scheduled notification comes late. */
+async function withExactAlarms(test) {
+    const allow = mode => {
+        try { shell(`cmd appops set ${args.package} SCHEDULE_EXACT_ALARM ${mode}`); } catch (e) { /* Android 11 and older */ }
+    };
+    allow('allow');
+    try { return await test(); } finally { allow('default'); }
+}
+
 const tests = {
     async api() {
         shell(`am force-stop ${args.package}`);
@@ -242,13 +288,9 @@ const tests = {
         await verify(answer, 'sent');
         return `answer ${ms} ms after the tap`;
     },
-    /** As in real life: Android ended the process before the notification is due. Without exact alarms it comes late. */
+    /** As in real life: Android ended the process before the notification is due. */
     async scheduled() {
-        const allowExactAlarms = mode => {
-            try { shell(`cmd appops set ${args.package} SCHEDULE_EXACT_ALARM ${mode}`); } catch (e) { /* Android 11 and older */ }
-        };
-        allowExactAlarms('allow');
-        try {
+        return withExactAlarms(async () => {
             await arm({ options: { trigger: { in: 20, unit: 'second' } } });
             await kill();
             const due = server.log.find(entry => entry.type === 'armed').at + 20000;
@@ -259,9 +301,49 @@ const tests = {
             await expectAnswer('ACT_OK');
             assert(!isInFront(), 'the app was opened');
             return `notification ${late} ms after its time`;
-        } finally {
-            allowExactAlarms('default');
-        }
+        });
+    },
+    /**
+     * As soon as a question is on the screen, the page schedules the next one under the same id. Whatever the user does
+     * with the first one belongs to that one, and the next one still comes.
+     */
+    async series() {
+        await withExactAlarms(async () => {
+            await arm({ options: { popup: true }, series: [20, 20, 20, 20] });
+            const steps = [
+                () => tap('I am OK'),
+                async () => { await openPopup(); await tapInPopup('I am OK'); },
+                () => dismiss(),
+                number => reply('On my way', number),
+                () => tap('No, panic!')
+            ];
+            for (const [index, step] of steps.entries()) {
+                const number = index + 1;
+                shell('cmd statusbar expand-notifications');
+                await until(`question ${number}`, 40, () => nodes().some(node => node.text === `Question ${number}`));
+                if (number < steps.length) await server.until('scheduled', 10, entry => entry.data.number === number + 1);
+                await step(number);
+                const action = ['ACT_OK', 'ACT_OK', null, 'ACT_TEXT', 'ACT_PANIC'][index];
+                if (action) await expectAnswer(action, 30, number);
+                await until(`question ${number} gone`, 10, () => !isShown());
+            }
+            equal(answers().map(entry => entry.data.body.number).join(), '1,2,4,5', 'answered questions');
+        });
+    },
+    /** The user types the answer to the first of two repetitions: the last one still comes, with its buttons. */
+    async repeating() {
+        await withExactAlarms(async () => {
+            // The first repetition is due a minute after firstAt, so now
+            await arm({ options: { trigger: { every: 'minute', count: 2, firstAt: Date.now() - 60000 } } });
+            await kill();
+            await reply('On my way');
+            await until('first repetition gone', 10, () => !isShown());
+            await until('last repetition', 70, isShown);
+            await tap('I am OK');
+            await until('second answer', 30, () => answers().some(entry => entry.data.action === 'ACT_OK'));
+            launch('cancel');
+            equal((await server.until('cancelled', 90)).data.ids.join(), '', 'stored after the last repetition');
+        });
     },
     async opens() {
         await arm();
@@ -373,8 +455,7 @@ const tests = {
             await tap('I am OK', true);
             await sleep(3000);
             assert(!answers().length, 'sent without the PIN');
-            shell(`input text ${PIN}`);
-            shell('input keyevent KEYCODE_ENTER');
+            enterPin();
             await expectAnswer('ACT_OK');
         });
     },
@@ -468,6 +549,156 @@ const tests = {
         push({ hello: 'world' });
         equal((await server.until('message', 30)).data.hello, 'world', 'message in JavaScript');
         assert(!isShown(), 'a notification was shown');
+    },
+    /** The user taps the notification itself: only the small window opens, not the app. */
+    async popup() {
+        await armPush(() => assert(isAppRunning(), 'the test cannot see whether the app is running'));
+        await kill();
+        push({ local_notification: { ...question(), popup: true } });
+        const texts = await openPopup();
+        equal(texts.join('|'), 'Are you OK?|Question of the server|I am OK|No, panic!|Type here|Reply', 'texts in the window');
+        assert(!isAppRunning(), 'the app was started');
+        await tapInPopup('I am OK');
+        const answer = await expectAnswer('ACT_OK');
+        await until('window closed', 5, () => !isPopup());
+        assert(!isInFront(), 'the app was opened');
+        assert(!isShown(), 'the notification is still there');
+        const { events } = await verify(answer, 'sent');
+        assert(!events.includes('click'), 'opening the window was reported as a click');
+    },
+    async popupOpens() {
+        await armPush();
+        push({ local_notification: { ...question(), popup: true } });
+        await call(['script', { delay: 10000 }]);   // so that the page is there for the http event
+        await openPopup();
+        await tapInPopup('No, panic!');
+        await until('app in front, although the server is slow', 8, isInFront);
+        await expectAnswer('ACT_PANIC');
+        for (const event of ['ACT_PANIC', 'http']) await server.until('event', 60, entry => entry.data.event === event);
+        assert(!server.log.some(entry => entry.data?.event === 'click'), 'there was a click event');
+    },
+    /** Without an answer nothing is lost: the notification stays and opens the window again. */
+    async popupClosed() {
+        await arm({ options: { popup: true } });
+        await openPopup();
+        shell('input tap 20 200');
+        await sleep(1500);
+        assert(isPopup(), 'a touch beside the window closed it');
+        shell('input keyevent KEYCODE_BACK');
+        await until('window closed', 5, () => !isPopup());
+        assert(isShown() && !isInFront() && !answers().length, 'closing the window was taken for an answer');
+        await openPopup();
+        await tapInPopup('I am OK');
+        await expectAnswer('ACT_OK');
+        await sleep(3000);
+        equal(answers().length, 1, 'answers');
+        equal(server.log.filter(entry => entry.type === 'event').map(entry => entry.data.event).sort().join(), 'ACT_OK,clear,http', 'events');
+    },
+    async popupText() {
+        await arm({ options: { popup: true } });
+        await kill();
+        await openPopup();
+        // An empty field opens the keyboard
+        await tapInPopup('Reply');
+        await sleep(2000);
+        assert(isPopup() && !answers().length, 'an empty answer was sent');
+        shell('input text On%smy%sway');
+        // The user changes a setting of the phone, or it switches to the dark theme at night
+        const size = shell('settings get system font_scale').trim();
+        shell('settings put system font_scale 1.3');
+        try {
+            await sleep(2000);
+            assert(nodes().some(node => node.text === 'On my way'), 'the text is gone');
+        } finally {
+            shell(size === 'null' ? 'settings delete system font_scale' : `settings put system font_scale ${size}`);
+        }
+        await sleep(1000);
+        await tapInPopup('Reply');
+        equal((await expectAnswer('ACT_TEXT')).text, 'On my way', 'text');
+        await until('notification gone', 10, () => !isShown());
+        assert(!isPopup(), 'the window is still open');
+    },
+    /** The page removes the buttons while the window shows them, and asks again with others. A color with transparency is no problem. */
+    async popupOtherButtons() {
+        await arm({ options: { popup: true, androidColor: '#1565C0FF' }, askAgain: 12000 });
+        await openPopup();
+        assert(nodes().some(node => node.text === 'I am OK'), 'the first buttons are missing');
+        await until('the other button in the window', 30, () => nodes().some(node => node.text === 'Ask me later'));
+        assert(isPopup() && !nodes().some(node => node.text === 'I am OK'), 'the first buttons are still there');
+        await until('its new title in the window', 30, () => nodes().some(node => node.text === 'Later'));
+        assert(isPopup() && !nodes().some(node => node.text === 'Ask me later'), 'the old title is still there');
+        await tapInPopup('Later');
+        await expectAnswer('ACT_LATER');
+        await until('window closed', 5, () => !isPopup());
+        assert(!isShown(), 'the notification is still there');
+    },
+    /** The window always shows the current question, and closes when it was answered in the notification. */
+    async popupFollows() {
+        await armPush();
+        push({ local_notification: { ...question(), popup: true, text: 'First question' } });
+        await openPopup();
+        push({ local_notification: { ...question(), popup: true, text: 'Second question' } });
+        await until('second question in the window', 20, () => nodes().some(node => node.text === 'Second question'));
+        assert(isPopup() && !nodes().some(node => node.text === 'First question'), 'the first question is still there');
+        await tap('I am OK');
+        await expectAnswer('ACT_OK');
+        shell('cmd statusbar collapse');
+        await until('window closed', 5, () => !isPopup());
+        assert(!isInFront(), 'the app was opened');
+    },
+    /** The app has removed the buttons since: then there is nothing to choose, and the tap opens the app as usual. */
+    async popupWithoutButtons() {
+        await arm({ options: { popup: true }, regroup: [] });
+        await kill();
+        shell('cmd statusbar expand-notifications');
+        await tapNode('notification', node => node.text === 'Are you OK?', 30);
+        await until('app in front', 20, isInFront);
+        await server.until('event', 60, entry => entry.data.event === 'click');
+        assert(!answers().length, 'the tap sent an answer');
+    },
+    async popupLocked() {
+        await arm({ options: { popup: true } });
+        await kill();
+        await onLockScreen(async () => {
+            await openPopup(true);
+            await tapInPopup('I am OK');
+            await expectAnswer('ACT_OK');
+            await until('window closed', 5, () => !isPopup());
+            assert(isLocked() || asksPinFirst(), 'the button unlocked the device');
+            assert(!isInFront(), 'the app was opened');
+        });
+    },
+    /** The answer does not wait for the PIN, the app does. */
+    async popupLockedOpens() {
+        await arm({ options: { popup: true } });
+        await kill();
+        await onLockScreen(async () => {
+            await openPopup(true);
+            await tapInPopup('No, panic!');
+            await expectAnswer('ACT_PANIC');
+            if (!asksPinFirst()) {
+                assert(isLocked(), 'the button unlocked the device');
+                await sleep(2000);
+                enterPin();
+            }
+            await until('app in front', 20, () => !isLocked() && isInFront());
+        });
+    },
+    async popupNeedsAuth() {
+        await arm({ options: { popup: true }, actions: [{ id: 'ACT_OK', title: 'I am OK', needsAuth: true }] });
+        await kill();
+        await onLockScreen(async () => {
+            await openPopup(true);
+            await tapInPopup('I am OK');
+            if (!asksPinFirst()) {
+                await sleep(3000);
+                assert(!answers().length, 'sent without the PIN');
+                enterPin();
+            }
+            await expectAnswer('ACT_OK');
+            await until('window closed', 5, () => !isPopup());
+            assert(!isInFront(), 'the app was opened');
+        });
     },
     /** Settings > Force stop: Android delivers nothing until the user opens the app. */
     async pushStopped() {

@@ -143,7 +143,19 @@
                 android:launchMode="singleTask"
                 android:taskAffinity=""
                 android:excludeFromRecents="true" />
-            
+
+            <!-- Small window with the buttons of a notification, option popup. A task of its own like ClickActivity. -->
+            <activity
+                android:name="de.appplant.cordova.plugin.localnotification.PopupActivity"
+                android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation"
+                android:excludeFromRecents="true"
+                android:exported="false"
+                android:launchMode="singleTask"
+                android:showWhenLocked="true"
+                android:taskAffinity=""
+                android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar.MinWidth"
+                android:windowSoftInputMode="adjustResize|stateHidden" />
+
             <!-- A notification will be triggered/shown -->
             <receiver
                 android:name="de.appplant.cordova.plugin.localnotification.receiver.TriggerReceiver"
@@ -205,6 +217,10 @@
 
         <source-file
             src="src/android/ClickActivity.java"
+            target-dir="src/de/appplant/cordova/plugin/localnotification" />
+
+        <source-file
+            src="src/android/PopupActivity.java"
             target-dir="src/de/appplant/cordova/plugin/localnotification" />
 
         <source-file

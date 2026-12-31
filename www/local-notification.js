@@ -37,6 +37,8 @@ exports._commonOptions = {
     http: null,
     id: 1,
     launch: true,
+    // Tapping the notification shows its buttons in a small native window instead of opening the app
+    popup: false,
     silent: false,
     text: "",
     // In Android 7, this sets the sound uri of a notification.

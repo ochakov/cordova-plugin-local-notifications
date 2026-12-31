@@ -474,6 +474,14 @@ public final class Options {
     }
 
     /**
+     * If a tap on the notification opens a small window with its buttons instead of the app.
+     * Defaults to false if not set.
+     */
+    boolean isPopup() {
+        return options.optBoolean("popup", false);
+    }
+
+    /**
      * Specifies a duration in milliseconds after which this notification should be canceled,
      * if it is not already canceled.
      * 

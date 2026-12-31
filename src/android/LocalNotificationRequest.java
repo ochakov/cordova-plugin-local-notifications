@@ -335,6 +335,8 @@ public class LocalNotificationRequest {
         // The wake lock has to be released after the notification was shown
         if (wakeLock != null) wakeLock.release();
 
+        PopupActivity.sync(getId(), true);
+
         // Fire trigger event if it's not an update and the app is running
         if (!isUpdate && LocalNotification.isAppRunning()) {
             LocalNotification.fireEvent("trigger", this);
@@ -403,6 +405,8 @@ public class LocalNotificationRequest {
 
         // Clear the notification from the statusbar if posted
         NotificationManagerCompat.from(context).cancel(LocalNotification.getAppName(context), getId());
+        PopupActivity.sync(getId(), false);
+
         // If it is the last occurrence remove the notification from SharedPreferences, but not if it is still to come:
         // the last repetition, or the next notification that schedule() has stored under the same id
         SharedPreferences preferences = Manager.getSharedPreferences(context);
@@ -433,6 +437,8 @@ public class LocalNotificationRequest {
             NotificationManagerCompat.from(context).notify(
                 LocalNotification.getAppName(context), getId(), builder.clearActions().build());
         }
+        PopupActivity.sync(getId(), false);
+
         SharedPreferences preferences = Manager.getSharedPreferences(context);
         String answered = preferences.getString(getSharedPreferencesKeyShown(), null);
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
@@ -455,6 +461,8 @@ public class LocalNotificationRequest {
 
         // Clear the notification from the status bar if posted
         NotificationManagerCompat.from(context).cancel(LocalNotification.getAppName(context), getId());
+        PopupActivity.sync(getId(), false);
+
         // Inform WebView about the canceling
         if (LocalNotification.isAppRunning()) LocalNotification.fireEvent("cancel", this);
     }
@@ -712,7 +720,8 @@ public class LocalNotificationRequest {
             // Since Android 8 shows as a badge count for Launchers that support badging
             // prior to 8 it could be shown in the header
             .setNumber(options.getBadgeNumber())
-            .setAutoCancel(options.isAndroidAutoCancel())
+            // With popup the notification stays until the user has answered in the window
+            .setAutoCancel(options.isAndroidAutoCancel() && getPopupActions() == null)
             .setOngoing(options.isAndroidOngoing())
             .setColor(options.getColor())
             .setVisibility(options.getVisibility())
@@ -896,12 +905,21 @@ public class LocalNotificationRequest {
     }
 
     /**
+     * The buttons of the window that a tap opens. null if a tap opens the app as usual: without the option popup,
+     * or without buttons.
+     */
+    ActionGroup getPopupActions() {
+        ActionGroup actionGroup = options.isPopup() ? options.getActionsGroup() : null;
+        return actionGroup == null || actionGroup.getActions().isEmpty() ? null : actionGroup;
+    }
+
+    /**
      * Supply a PendingIntent to send when the notification is clicked.
-     * Will bring the app to foreground.
+     * Will bring the app to foreground, or open the window with the buttons.
      */
     private void setContentIntent(NotificationCompat.Builder builder) {
         // Route content tap to a transparent activity to avoid trampoline and still run plugin logic
-        Intent clickIntent = new Intent(context, ClickActivity.class)
+        Intent clickIntent = new Intent(context, getPopupActions() == null ? ClickActivity.class : PopupActivity.class)
             .putExtra(LocalNotificationRequest.EXTRA_ID, options.getId())
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
 

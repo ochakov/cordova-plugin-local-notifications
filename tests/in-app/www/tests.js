@@ -9,6 +9,10 @@
  *   update  for 'arm': options of an update() after schedule()
  *   actions for 'arm': other buttons than ACTIONS
  *   regroup for 'arm': buttons that the group gets after the notification was shown
+ *   cancelAfter for 'arm': milliseconds until the page cancels the notification
+ *   askAgain for 'arm': milliseconds until the page removes the buttons and asks again with another one, under the same id,
+ *            and once more after the same time, now with another title in the same group
+ *   series  for 'arm': seconds until each further question. As soon as one is shown, the page schedules the next one under the same id
  *   react   for 'arm': text of a new notification that replaces this one as soon as the user has typed an answer
  */
 const exec = require('cordova/exec');
@@ -44,7 +48,7 @@ async function rejects(promise, pattern) {
 const ACTIONS = [
     { id: 'ACT_OK', title: 'I am OK', launch: false },
     { id: 'ACT_PANIC', title: 'No, panic!', launch: true, ui: 'decline' },
-    { id: 'ACT_TEXT', title: 'Reply', type: 'input', launch: false }
+    { id: 'ACT_TEXT', title: 'Reply', type: 'input', emptyText: 'Type here', launch: false }
 ];
 
 function apiTests(local, config) {
@@ -166,8 +170,8 @@ async function run(config) {
 
     for (let i = 0; i < 120 && !document.querySelector(config.ready); i++) await wait(500);
 
-    // The app may have been installed over an older one, with the notification of an earlier run
-    if (['api', 'arm', 'push', 'real'].includes(config.suite)) await local.cancel(ID);
+    // The app may have been installed over an older one, with the notification of an earlier run. On iOS several can be left
+    if (['api', 'arm', 'push', 'real'].includes(config.suite)) await local.cancelAll();
 
     if (config.suite === 'api') {
         await report('api', { page: location.href, title: document.title, results: await runTests(apiTests(local, config)) });
@@ -177,17 +181,44 @@ async function run(config) {
         await local.addActions(GROUP, config.actions || ACTIONS);
         if (config.react) local.on('ACT_TEXT', () => local.schedule({ id: ID, title: 'Are you OK?', text: config.react }));
         const visit = Date.now();   // tells the server which test an answer belongs to
-        const scheduled = await local.schedule(Object.assign({
+        const question = Object.assign({
             id: ID, title: 'Are you OK?', text: 'Test of the answer buttons', actions: GROUP,
             androidChannelId: 'ln_test', androidChannelName: 'Tests', androidChannelImportance: 'IMPORTANCE_HIGH',
             http: { url: config.answer, headers: { Authorization: 'Bearer ' + config.token }, body: { visit: visit } }
-        }, config.options));
+        }, config.options);
+        if (config.series) {
+            const ask = (number, more) => Object.assign(question, more, {
+                text: 'Question ' + number, http: Object.assign({}, question.http, { body: { visit: visit, number: number } })
+            });
+            const rest = config.series.slice();
+            ask(1);
+            local.on('trigger', async () => {
+                if (!rest.length) return;
+                await local.schedule(Object.assign({}, ask(question.http.body.number + 1, { trigger: { in: rest.shift(), unit: 'second' } })));
+                report('scheduled', { number: question.http.body.number });
+            });
+        }
+        const scheduled = await local.schedule(Object.assign({}, question));
         if (config.update) await local.update(Object.assign({ id: ID }, config.update));
         if (config.regroup) {
             while (!await local.isTriggered(ID)) await wait(100);
             await local.addActions(GROUP, config.regroup);
         }
         await report('armed', { scheduled: scheduled, visit: visit });
+        if (config.cancelAfter) {
+            await wait(config.cancelAfter);
+            await local.cancel(ID);
+        }
+        if (config.askAgain) {
+            await wait(config.askAgain);
+            await local.removeActions(GROUP);
+            await local.addActions(GROUP + '_2', [{ id: 'ACT_LATER', title: 'Ask me later' }]);
+            const again = Object.assign({}, question, { text: 'Second question', actions: GROUP + '_2' });
+            await local.schedule(Object.assign({}, again));
+            await wait(config.askAgain);
+            await local.addActions(GROUP + '_2', [{ id: 'ACT_LATER', title: 'Later' }]);
+            await local.schedule(again);
+        }
     }
     if (config.suite === 'push' || config.suite === 'real') {
         // What the app does once, so that the server can ask a question later
@@ -198,10 +229,10 @@ async function run(config) {
         await report('armed', { allowed: allowed, canReceivePush: await local.canReceivePush(), tokens: tokens, visit: Date.now() });
     }
     if (config.suite === 'cancel') {
-        const notification = await local.get(ID);
+        const notification = await local.get(ID), ids = await local.getIds();
         await local.cancel(ID);
         await wait(1000);
-        await report('cancelled', { notification: notification, isPresent: await local.isPresent(ID) });
+        await report('cancelled', { notification: notification, ids: ids, isPresent: await local.isPresent(ID) });
     }
     if (config.suite === 'verify') {
         await wait(1000);

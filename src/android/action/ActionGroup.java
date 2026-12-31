@@ -74,6 +74,14 @@ public class ActionGroup {
     }
 
     /**
+     * All actions with their options, to find out if something has changed.
+     */
+    @Override
+    public String toString() {
+        return actionsJSONArray.toString();
+    }
+
+    /**
      * Gets the action by id.
      * @param actionId The id of the action to get.
      * @return The action with the specified id or <code>null</code> if not found.
