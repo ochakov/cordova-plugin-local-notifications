@@ -515,7 +515,7 @@ actionsExample2();
     <img width="320" src="images/android-actions.png" alt="Android notification with action buttons">
 </p>
 
-On iOS the actions are not visible by default. You have to long press on the notification to see them.
+On iOS the actions are not visible by default. You have to long press on the notification to see them. Many Android phones also show them only after the user has expanded the notification. With [`popup: true`](#show-the-buttons-in-a-window) a simple tap is enough.
 
 ### Action Input
 
@@ -586,7 +586,45 @@ LocalNotifications.on('REPLY_ACTION', (notification, event) => {
 
 When a notification has an input action, it can't be cleared from the statusbar (see
 [Stackoverflow](https://stackoverflow.com/questions/54219914/cancel-notification-with-remoteinput-not-working) or [plugin issue #2080](https://github.com/katzer/cordova-plugin-local-notifications/issues/2080)).
-Google recommends to update the notification after the user made an input and show the reply without the actions. This plugin does this, but without showing the reply of the user and directly clear the notification after the update. Because the notiification will be updated after the input, you will get also an [`update`](#methods) event for that notification.
+Google recommends to update the notification after the user made an input and show the reply without the actions. This plugin does this, but without showing the reply of the user and directly clear the notification after the update.
+
+### Show the Buttons in a Window
+
+Users who do not see the buttons tap the notification itself. With the option `popup: true` this tap shows title, text and buttons in a small native window:
+
+```js
+async function popupExample() {
+    try {
+        await LocalNotifications.schedule({
+            id: 101,
+            title: 'Are you OK?',
+            text: 'Asking in regards to your patient visit',
+            actions: 'ARE_YOU_OK',
+            popup: true
+        });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+popupExample();
+```
+
+- A button does the same as in the notification: it sends its [request](#send-a-request-from-an-action-button) and fires its [event](#subscribe-to-an-action-event). The tap that opens the window fires no `click` event.
+- The notification stays until it has an answer. If the user closes the window without one, or the operating system ends the app, the next tap opens the window again.
+- All buttons of the action group are shown, on Android also more than the three that fit into a notification. `ui: 'decline'` makes a button red.
+- An open window follows its notification: it shows a new one with the same `id`, and closes when the notification is answered or removed elsewhere.
+- Without buttons, because the action group is empty or was removed, the tap opens the app as usual.
+- [Notifications from the server](#notifications-from-the-server) can have this option as well.
+
+| | Android | iOS |
+| :-- | :-- | :-- |
+| The app | is not started. The window opens above whatever is on the screen, and only a button with `launch: true` opens the app. | is opened by iOS with every tap. The window appears in it at once, before the page has loaded, and the app stays open after the answer. |
+| Lock screen | Since Android 10 the window opens without unlocking the device, unless the notification has `androidLockscreen: false`. A button with `needsAuth: true` asks for the PIN before it sends, a button with `launch: true` sends first and asks then. Older versions ask for the PIN when the notification is tapped, then the window opens. | The device has to be unlocked, as for every tap on a notification. |
+| Closing without an answer | Back. A touch beside the window does nothing. | The button "Close", in the language of the device. |
+| Color of the buttons | [`androidColor`](#property-androidcolor), otherwise blue | Chosen by iOS |
+
+On iOS there are three cases in which the notification does not stay and is gone after the tap: before iOS 14, if the next notification is already scheduled with the same `id`, for example by a repeating trigger, and if the app ends while it is still starting.
 
 ### Handle Action Events
 
@@ -603,7 +641,7 @@ These common properties can be specified for an action of type `button` or `inpu
 | id           | x       | x   | Action id. Also needed to listen to the [action event](#subscribe-to-an-action-event). |
 | title        | x       | x   | Title of the action button |
 | launch       | x       | x   | If the app should be launched, when the user clicks on an action button or sends the input of an action input. Default is `false`. |
-| ui           |         | x   | <img src="images/apple-icon.svg" width="16" alt="iOS"> Can be set to `decline` which will display the action button with special highlighting to indicate that it performs a destructive task. Sets natively [UNNotificationActionOptionDestructive](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/destructive?language=objc). |
+| ui           | x       | x   | Can be set to `decline` which will display the action button with special highlighting to indicate that it performs a destructive task. Sets natively [UNNotificationActionOptionDestructive](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/destructive?language=objc). Android: only in the [window](#show-the-buttons-in-a-window) of the option `popup`. |
 | needsAuth    | x       | x   | Android: since Android 12, and on older versions for a button that sends a [request](#send-a-request-from-an-action-button). If set to `true` the action can be performed only on an unlocked device. When the user selects an action with this option, the system prompts the user to unlock the device. After unlocking, the system notifies your app of the selected action. You might use option to perform actions that require accessing data that is encrypted while the device is locked. Sets natively [UNNotificationActionOptionAuthenticationRequired](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/authenticationrequired?language=objc). |
 | icon         | x       |     | <img src="images/android-icon.svg" width="16" alt="Android"> Is not supported anymore for normal notifications since Android 7, see [Google Blog article for notifications on Android 7](https://android-developers.googleblog.com/2016/06/notifications-in-android-n.html). It will be only used on Android Wear. |
 
@@ -1504,7 +1542,7 @@ updateExample();
 
 Dismiss currently displayed notifications by numeric ID or an array of IDs. Future occurrences of recurring notifications remain scheduled. Unknown IDs are ignored.
 
-Use this method for displayed notifications. On Android, clearing a final occurrence removes its saved data even if its ID is only pending; this can prevent later delivery without explicitly canceling the alarm. Use [cancel](#cancel) to manage pending notifications.
+Use this method for displayed notifications. It does not change what is pending, use [cancel](#cancel) for that.
 
 Resolves without a result value after the native operation completes. Native failures reject the Promise.
 
@@ -2494,6 +2532,7 @@ These properties can be used on all platforms, but some may behave differently o
 | [http](#send-a-request-from-an-action-button) | `null` | Request to send when an action button is tapped. |
 | [id](#property-id)     | `1`               | ID of a notification as number. |
 | launch                 | `true`            | If a click on the notification should launch the app. |
+| [popup](#show-the-buttons-in-a-window) | `false` | Tapping the notification shows its buttons in a small native window. |
 | [priority](#property-priority) | `0` (=PRIORITY_DEFAULT) | Deprecated. Use [androidChannelImportance](#property-androidchannelimportance), [androidAlarmType](#property-androidalarmtype) and [androidAllowWhileIdle](#property-androidallowwhileidle) |
 | silent                | `false`            | iOS: Don't show a notification, make no sound, no vibration, when app is in foreground. Android: Don't show a notification (Does not create a Builder. Must be tested if that works) |
 | text                  | `""`               | Text of the notification. Android features: 1. If the text contains line breaks (`\n`) the notification style [NotificationCompat.InboxStyle](https://developer.android.com/reference/androidx/core/app/NotificationCompat.InboxStyle) will be used. 2. If the text is longer then 44 chars, the notifications style [NotificationCompat.BigTextStyle](https://developer.android.com/reference/androidx/core/app/NotificationCompat.BigTextStyle) will be used. |

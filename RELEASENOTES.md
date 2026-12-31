@@ -1,5 +1,19 @@
 # Release Notes
 
+## 1.5.0
+
+**Features:**
+
+- feat: option `popup`: tapping a notification shows its title, text and buttons in a small native window, because many phones show notifications without their buttons. On Android the app and its web view are not started, on iOS the window appears as soon as the app opens
+- feat(android): show a button with `ui: 'decline'` in red in this window
+
+**Fixes:**
+
+- fix(android): keep the notification on the screen apart from the next one that is scheduled with the same `id`. Before, a tap on the first one, or removing it, deleted the next one, which then never appeared, and its answer was sent with the `http` option of the next one
+- fix(android): do not lose the last repetition of a trigger with `count` if the user reacts to the one before
+- fix(android): a repeating notification keeps its buttons after the user has typed an answer
+- fix(android): `clear()` does not delete a notification that is still pending
+
 ## 1.4.0
 
 **Features:**

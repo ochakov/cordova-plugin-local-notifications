@@ -87,7 +87,7 @@ These tests cover the `http` option and notifications that the server sends. The
 | `android-http-action.test.js` | `HttpAction`, `HttpActionSender` and `HttpActionWorker` on the JVM against a local HTTP server, with small doubles for Android and WorkManager | a JDK and the sources of an Android platform (`sdkmanager "sources;android-36"`), otherwise skipped |
 | `android-push.test.js` | both classes of the plugin in the folder `push` on the JVM: which messages it takes, what goes on to firebasex, no token in the log | the same as `android-http-action.test.js` |
 | `ios-http-action.test.js` | `APPNotificationHttp`, compiled for macOS, against a local HTTP server: answers, retries, redirects, background uploads, expiry, a server that is down, a store that cannot be read yet, foreign notifications, pushes with and without `local_notification`, requests that can never be sent | macOS with the Xcode command line tools, otherwise skipped |
-| `ios-notifications.test.js` | the delegate methods of `APPLocalNotification`: a push of the server gets a banner and fires the events of this plugin, every other push goes to firebasex; who is the first delegate at the launch of the app | the same |
+| `ios-notifications.test.js` | the delegate methods of `APPLocalNotification`: a push of the server gets a banner and fires the events of this plugin, every other push goes to firebasex; who is the first delegate at the launch of the app; which taps open the dialog of the option `popup`, and what its answers do | the same |
 
 A skipped test is not a passed test: look for `skipped 0` at the end of the output.
 
@@ -103,7 +103,7 @@ zsh tests/in-app/make-app.sh <project> <directory> android-release  # R8 build, 
 zsh tests/in-app/make-app.sh <project> <directory> ios              # simulator build
 ```
 
-Run it on an emulator or a phone, or on a booted simulator. On an emulator with the Play Store switch the store off first, with `adb shell pm disable-user --user 0 com.android.vending`: in the first minutes it updates Google's apps, and that can fill the storage in the middle of a test. On a new simulator run `--only test1ApiInsideTheRunningClient` first, because it taps "Allow", and then restart the simulator. Without this iOS 27.2 can reject every notification with "Source is not authorized", although the user has allowed them. That is not caused by the app.
+Run it on an emulator or a phone, or on a booted simulator. The tests cancel all notifications of the app. On an emulator with the Play Store switch the store off first, with `adb shell pm disable-user --user 0 com.android.vending`: in the first minutes it updates Google's apps, and that can fill the storage in the middle of a test. On a new simulator run `--only test1ApiInsideTheRunningClient` first, because it taps "Allow", and then restart the simulator. Without this iOS 27.2 can reject every notification with "Source is not authorized", although the user has allowed them. That is not caused by the app.
 
 ```sh
 node tests/in-app/run-android.js --serial emulator-5554 --app <apk> --out <directory>
@@ -118,6 +118,8 @@ The defaults are for the Patrol-IT app. For another app pass `--package` (Androi
 | `background` | `test2ButtonWhileTheAppIsInTheBackground` | the button sends and the app stays in the background, also after `update()`; the page gets its events |
 | `killed` | `test3ButtonAfterTheAppWasTerminated` | the button sends after the system ended the process, the next start knows the result and does not send again |
 | `scheduled` | (all of them) | the notification comes and its button works although the process ended before it was due |
+| `series` | `testPopup8NextQuestionWithTheSameId` | while a question is on the screen the app schedules the next one with the same `id`: every answer goes to its own question, and the next one still comes. On Android after a button, the window of the option `popup`, swiping it away and a typed text, on iOS after the dialog |
+| `repeating` | | a repeating notification keeps its buttons after a typed answer, its last repetition comes although the user reacted to the one before, and after that nothing stays stored |
 | `opens` | `test4OpeningButtonAfterTheAppWasTerminated` | a button with `launch: true` sends and opens the app at once, also if the server is slow; JavaScript gets the event of the button and the result |
 | `text` | `test5TextInputAfterTheAppWasTerminated` | the text of an input action is sent |
 | `textOfOldButton` | | the same if the app has changed the action group since the notification was shown |
@@ -138,6 +140,18 @@ The defaults are for the Patrol-IT app. For another app pass `--package` (Androi
 | `pushOrdinary` | `testPush6OrdinaryPushIsUntouched` | every other push goes to firebasex as before |
 | `pushReplaces` | | the server asks again with the `id` of a question that the app had scheduled: one notification, and the answer is the one to the server's question |
 | `pushInvalidUrl` | | an url that cannot work fails at once, and it does not get into the log or into JavaScript |
+| `popup` | `testPopup1AfterTheAppWasTerminated` | with `popup: true` a tap on the notification shows title, text and buttons although the app is not running, on Android without starting it; a button sends and removes the notification |
+| `popupOpens` | | a button with `launch: true` opens the app from this window |
+| `popupClosed` | `testPopup3CloseAndOpenAgain` | closing the window without an answer sends nothing, and the notification opens it again; on iOS also after the app was ended with the open dialog |
+| `popupText` | `testPopup4TextInput` | the text of an input action is sent, but not an empty one; on Android it is still there after the user changed the font size of the phone |
+| `popupFollows` | `testPopup2AnswerInTheNotificationCenter`, `testPopup5AnotherQuestion` | the open window shows a newer question, and closes when the notification itself was answered |
+| `popupOtherButtons` | | the open window shows other buttons if the app asks again with them, also if it has removed the first ones or only changed a title; an `androidColor` with transparency does no harm |
+| `popupWithoutButtons` | `testPopup6WithoutButtons` | if the app has removed the buttons, a tap opens the app as usual |
+| | `testPopup7Cancel` | `cancel()` closes the dialog |
+| | `testPopup9AnotherNotificationWithoutButtons` | a notification without buttons with the same `id` closes the dialog, and JavaScript gets no event |
+| `popupLocked` | | the window works on the lock screen, and the device stays locked. Until Android 9 the system asks for the PIN first, also in the next two tests |
+| `popupLockedOpens` | | a button with `launch: true` sends from there at once, and the app opens after the PIN |
+| `popupNeedsAuth` | | a button with `needsAuth: true` sends from there only after the PIN |
 | `pushStopped` | | after "Force stop" Android delivers nothing |
 
 Every Android test also fails if the token of the request shows up in the log of the phone. A failed Android test leaves a screenshot in `--out`, iOS leaves `xcodebuild.log`; both leave `server-log.json` with everything that the server got. An entry `earlier` in it is a request of a test before: the app ended while the request was running, so it came again. To add a JavaScript test, add a function to `apiTests` in `in-app/www/tests.js`; it runs on both platforms without a change of the drivers.
