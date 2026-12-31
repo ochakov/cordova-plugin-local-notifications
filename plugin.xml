@@ -25,7 +25,7 @@
 <plugin xmlns="http://apache.org/cordova/ns/plugins/1.0"
         xmlns:android="http://schemas.android.com/apk/res/android"
         id="cordova-plugin-local-notification"
-        version="1.5.0">
+        version="1.5.1">
 
     <name>LocalNotification</name>
 
@@ -147,10 +147,14 @@
                 android:taskAffinity=""
                 android:excludeFromRecents="true" />
 
-            <!-- Small window with the buttons of a notification, option popup. A task of its own like ClickActivity. -->
+            <!--
+              Small window with the buttons of a notification, option popup. A task of its own like ClickActivity.
+              Keep "smallestScreenSize|screenLayout" out of configChanges: scripts look for it to add density to the main
+              activity. If they change this entry too, Cordova adds it a second time and the build fails.
+            -->
             <activity
                 android:name="de.appplant.cordova.plugin.localnotification.PopupActivity"
-                android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation"
+                android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation"
                 android:excludeFromRecents="true"
                 android:exported="false"
                 android:launchMode="singleTask"

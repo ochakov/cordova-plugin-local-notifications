@@ -1,5 +1,11 @@
 # Release Notes
 
+## 1.5.1
+
+**Fixes:**
+
+- fix(android): the build failed with "Element activity … PopupActivity … duplicated" if a script adds `density` to the `configChanges` of the main activity, because it found the same text in the entry of the new window
+
 ## 1.5.0
 
 **Features:**

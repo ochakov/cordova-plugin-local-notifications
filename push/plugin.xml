@@ -2,7 +2,7 @@
 <plugin xmlns="http://apache.org/cordova/ns/plugins/1.0"
         xmlns:android="http://schemas.android.com/apk/res/android"
         id="cordova-plugin-local-notification-push"
-        version="1.5.0">
+        version="1.5.1">
     <name>LocalNotificationPush</name>
     <description>Android: shows FCM data messages as notifications of cordova-plugin-local-notification</description>
     <license>Apache 2.0</license>
