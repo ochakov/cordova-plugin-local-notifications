@@ -51,6 +51,24 @@ static void check(BOOL condition, NSString* message) {
 }
 @end
 
+// Takes the place of the dialog, which needs UIKit. The user "taps" with answer.
+typedef void (^APPNotificationPopupAnswer)(UNNotificationRequest* request, NSString* action, NSString* text);
+@interface APPNotificationPopup : NSObject
+@end
+@implementation APPNotificationPopup
+static UNNotificationRequest* popupRequest;
+static APPNotificationPopupAnswer popupAnswer;
+static NSNumber* popupUpdated;
++ (void)show:(UNNotification*)notification above:(id)controller onAnswer:(APPNotificationPopupAnswer)onAnswer {
+    check([controller isEqual:@"controller"], @"the dialog knows the web view");
+    popupRequest = notification.request;
+    popupAnswer = onAnswer;
+}
++ (BOOL)isOpen:(NSNumber*)notificationId { return [popupRequest.options.id isEqual:notificationId]; }
++ (void)update:(UNNotification*)notification { popupUpdated = notification.request.options.id; }
++ (void)close:(NSNumber*)notificationId { if (!notificationId || [self isOpen:notificationId]) popupRequest = nil; }
+@end
+
 @interface APPLocalNotification : NSObject <UNUserNotificationCenterDelegate> {
 @public
     BOOL isActive;
@@ -59,12 +77,14 @@ static void check(BOOL condition, NSString* message) {
 }
 @property (weak) id<UNUserNotificationCenterDelegate> delegate;
 @property NSMutableArray* events;
+@property (readonly) id viewController;
 - (BOOL)isPluginNotification:(UNNotificationRequest*)request;
 - (void)fireEvent:(NSString*)event notification:(UNNotificationRequest*)request;
 - (void)fireEvent:(NSString*)event notification:(UNNotificationRequest*)request data:(NSDictionary*)data;
 @end
 @implementation APPLocalNotification
 - (instancetype)init { self = [super init]; if (self) { isActive = YES; deviceready = YES; self.events = [NSMutableArray array]; } return self; }
+- (id)viewController { return @"controller"; }
 - (void)fireEvent:(NSString*)event notification:(UNNotificationRequest*)request { [self.events addObject:event]; }
 - (void)fireEvent:(NSString*)event notification:(UNNotificationRequest*)request data:(NSDictionary*)data { [self.events addObject:event]; }
 #include "notification-delegates.inc"
@@ -173,6 +193,58 @@ int main() { @autoreleasepool {
     for (NSString* data in @[@"\"plain text\"", @"{\"a\":[1,null]}", @"[1]", @"5", @"true"]) {
         NSString* json = [NSString stringWithFormat:@"{\"id\":101,\"data\":%@}", data];
         check([pushed(@{ @"local_notification": json }).request.options.userInfo[@"data"] isEqual:data], [@"custom data of a push: " stringByAppendingString:data]);
+    }
+
+    // The option popup: a tap on the notification itself opens the dialog, which has the same effect as the buttons.
+    NSString* json = @"{\"id\":101,\"title\":\"Are you OK?\",\"popup\":true}";
+    UNMutableNotificationContent* scheduled = [UNMutableNotificationContent new];
+    scheduled.userInfo = @{ @"id": @101, @"popup": @YES, @"meta": @{ @"plugin": @"cordova-plugin-local-notification" } };
+    NotificationProbe* localQuestion = [NotificationProbe new];
+    localQuestion.request = [UNNotificationRequest requestWithIdentifier:@"101" content:scheduled trigger:nil];
+    for (NotificationProbe* question in @[localQuestion, pushed(@{ @"aps": @{}, @"local_notification": json })]) {
+        response.notification = question; response.actionIdentifier = UNNotificationDefaultActionIdentifier;
+        [plugin.events removeAllObjects]; completions = 0;
+        [plugin userNotificationCenter:center didReceiveNotificationResponse:(id)response withCompletionHandler:respond];
+        check(completions == 1 && plugin.events.count == 0 && popupRequest == question.request, @"a tap opens the dialog and is no answer");
+
+        // The dialog puts the notification back
+        UNMutableNotificationContent* content = [question.request.content mutableCopy];
+        NSMutableDictionary* userInfo = [content.userInfo mutableCopy];
+        userInfo[@"isRestored"] = @YES;
+        content.userInfo = userInfo;
+        NotificationProbe* restored = [NotificationProbe new];
+        restored.request = [UNNotificationRequest requestWithIdentifier:@"101" content:content trigger:nil];
+        check([plugin isPluginNotification:restored.request] && restored.request.options.popup, @"the restored notification keeps its options");
+        check([APPNotificationHttp isPush:restored.request] == (question != localQuestion), @"the restored notification keeps its origin");
+        check([restored.request.options.userInfo isEqual:question.request.options.userInfo], @"JavaScript does not see that it was restored");
+        popupUpdated = nil; completions = 0;
+        [plugin userNotificationCenter:center willPresentNotification:(id)restored withCompletionHandler:present];
+        check(completions == 1 && flags == UNNotificationPresentationOptionList && !popupUpdated && plugin.events.count == 0, @"it comes back into the list only");
+
+        popupAnswer(question.request, @"ACT_OK", @"typed");
+        check([plugin.events isEqual:(@[@"clear", @"ACT_OK"])], @"a button in the dialog fires the same events");
+        popupRequest = nil; completions = 0;
+        [plugin userNotificationCenter:center willPresentNotification:(id)restored withCompletionHandler:present];
+        check(completions == 1 && flags == UNNotificationPresentationOptionNone, @"it does not come back after the answer");
+
+        // The restored one works like the first one
+        response.notification = restored;
+        [plugin userNotificationCenter:center didReceiveNotificationResponse:(id)response withCompletionHandler:respond];
+        check(popupRequest == restored.request, @"the restored notification opens the dialog again");
+        [plugin.events removeAllObjects];
+        response.actionIdentifier = @"ACT_OK";
+        [plugin userNotificationCenter:center didReceiveNotificationResponse:(id)response withCompletionHandler:respond];
+        check(!popupRequest && [plugin.events isEqual:(@[@"clear", @"ACT_OK"])], @"a button in the notification closes the dialog");
+
+        [plugin userNotificationCenter:center willPresentNotification:(id)question withCompletionHandler:present];
+        check([popupUpdated isEqual:@101] && (flags & UNNotificationPresentationOptionSound), @"the dialog learns about a new notification, which is presented as usual");
+        // Without buttons the dialog hands the tap back
+        response.notification = question; response.actionIdentifier = UNNotificationDefaultActionIdentifier;
+        [plugin userNotificationCenter:center didReceiveNotificationResponse:(id)response withCompletionHandler:respond];
+        [plugin.events removeAllObjects];
+        popupAnswer(question.request, UNNotificationDefaultActionIdentifier, nil);
+        check([plugin.events isEqual:(@[@"clear", @"click"])], @"without buttons it is an ordinary click");
+        popupRequest = nil;
     }
 
     // At the launch of the app the sender goes in front of the push plugin.

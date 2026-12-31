@@ -26,6 +26,7 @@
 #import "APPNotificationOptions.h"
 #import "APPNotificationCategory.h"
 #import "APPNotificationHttp.h"
+#import "APPNotificationPopup.h"
 #import "UNUserNotificationCenter+APPLocalNotification.h"
 #import "UNNotificationRequest+APPLocalNotification.h"
 
@@ -65,7 +66,7 @@
 
     // Taps that iOS delivered before this instance existed. Their requests are already under way.
     for (UNNotificationResponse* response in [[APPNotificationHttp sharedInstance] takeEarlyResponses]) {
-        [self fireEventsForResponse:response];
+        [self handleResponse:response];
     }
 }
 
@@ -178,6 +179,7 @@
 {
     [self.commandDelegate runInBackground:^{
         for (NSNumber* id in command.arguments) {
+            [APPNotificationPopup close:id];
             UNNotificationRequest* notification = [self->_center getNotificationWithId:id];
             if (!notification) continue;
             [self->_center clearNotification:notification];
@@ -194,6 +196,7 @@
 - (void) clearAll:(CDVInvokedUrlCommand*)command
 {
     [self.commandDelegate runInBackground:^{
+        [APPNotificationPopup close:nil];
         [self->_center clearNotifications];
         [self clearApplicationIconBadgeNumber];
         [self fireEvent:@"clearall"];
@@ -209,6 +212,7 @@
 {
     [self.commandDelegate runInBackground:^{
         for (NSNumber* id in command.arguments) {
+            [APPNotificationPopup close:id];
             UNNotificationRequest* notification = [self->_center getNotificationWithId:id];
             if (!notification) continue;
             [self->_center cancelNotification:notification];
@@ -225,6 +229,7 @@
 - (void) cancelAll:(CDVInvokedUrlCommand*)command
 {
     [self.commandDelegate runInBackground:^{
+        [APPNotificationPopup close:nil];
         [self->_center cancelNotifications];
         [self clearApplicationIconBadgeNumber];
         [self fireEvent:@"cancelall"];
@@ -451,8 +456,9 @@
         if (updating) {
             UNNotificationRequest* existing = [_center getNotificationWithId:supplied[@"id"]];
             // The server changes its own notifications, by sending them again with the same id
-            if (!existing || [existing.trigger isKindOfClass:UNPushNotificationTrigger.class]) continue;
+            if (!existing || [APPNotificationHttp isPush:existing]) continue;
             options = [existing.content.userInfo mutableCopy];
+            [options removeObjectForKey:@"isRestored"];
             [options addEntriesFromDictionary:supplied];
             if (supplied[@"trigger"]) {
                 // A replacement trigger defines its own deadline, even if the old one was relative.
@@ -537,7 +543,15 @@
 
     APPNotificationOptions* notificationOptions = notification.request.options;
     NSLog(@"Handle notification while app is in foreground: %@", notificationOptions);
-    
+
+    // The dialog has put it back. That is no news for the user, and too late after the answer
+    if ([notification.request isRestored]) {
+        UNNotificationPresentationOptions list = UNNotificationPresentationOptionNone;
+        if (@available(iOS 14, *)) list = UNNotificationPresentationOptionList;
+        completionHandler([APPNotificationPopup isOpen:notificationOptions.id] ? list : UNNotificationPresentationOptionNone);
+        return;
+    }
+
     if (![notification.request wasUpdated]) {
         [self fireEvent:@"trigger" notification:notification.request];
     }
@@ -547,6 +561,8 @@
     
     // Notification should not be silent
     if (!notificationOptions.silent) {
+        [APPNotificationPopup update:notification];
+
         // Default is badge, sound and notification center like in Android
         presentationOptions = UNNotificationPresentationOptionBadge | UNNotificationPresentationOptionSound;
         
@@ -598,15 +614,30 @@
         return;
     }
 
-    [self fireEventsForResponse:response];
+    [self handleResponse:response];
     [[APPNotificationHttp sharedInstance] handleResponse:response completionHandler:handler];
 }
 
-/** Record the launch details and fire the events for a response to a local notification. */
-- (void) fireEventsForResponse:(UNNotificationResponse*)response
+/** With the option popup a tap on the notification only opens the dialog. Everything else is an answer and fires its events. */
+- (void) handleResponse:(UNNotificationResponse*)response
 {
     UNNotificationRequest* toast = response.notification.request;
-    NSString* action = response.actionIdentifier;
+
+    if (toast.options.popup && [response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]) {
+        [APPNotificationPopup show:response.notification above:self.viewController onAnswer:^(UNNotificationRequest* request, NSString* action, NSString* text) {
+            [self fireEventsForAction:action text:text of:request];
+            [[APPNotificationHttp sharedInstance] handleAction:action text:text of:request completionHandler:^{}];
+        }];
+        return;
+    }
+
+    [APPNotificationPopup close:toast.options.id];
+    [self fireEventsForAction:response.actionIdentifier text:[APPNotificationHttp textOf:response] of:toast];
+}
+
+/** Record the launch details and fire the events for a tap on a notification or on one of its buttons. */
+- (void) fireEventsForAction:(NSString*)action text:(NSString*)text of:(UNNotificationRequest*)toast
+{
     NSString* event = action;
 
     if ([action isEqualToString:UNNotificationDefaultActionIdentifier]) {
@@ -625,11 +656,7 @@
     }
 
     NSMutableDictionary* data = [[NSMutableDictionary alloc] init];
-
-    if ([response isKindOfClass:UNTextInputNotificationResponse.class]) {
-        [data setObject:((UNTextInputNotificationResponse*) response).userText
-                 forKey:@"text"];
-    }
+    data[@"text"] = text;
 
     [self fireEvent:event notification:toast data:data];
 }

@@ -27,6 +27,7 @@
 
 - (APPNotificationOptions*) options;
 - (BOOL) wasUpdated;
+- (BOOL) isRestored;
 - (NSString*) encodeToJSON;
 
 @end

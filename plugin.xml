@@ -74,6 +74,9 @@
         <header-file src="src/ios/APPNotificationOptions.h" />
         <source-file src="src/ios/APPNotificationOptions.m" />
 
+        <header-file src="src/ios/APPNotificationPopup.h" />
+        <source-file src="src/ios/APPNotificationPopup.m" />
+
         <header-file src="src/ios/UNUserNotificationCenter+APPLocalNotification.h" />
         <source-file src="src/ios/UNUserNotificationCenter+APPLocalNotification.m" />
 

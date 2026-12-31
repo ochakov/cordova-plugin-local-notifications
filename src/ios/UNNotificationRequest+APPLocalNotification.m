@@ -76,6 +76,16 @@ static char optionsKey;
 }
 
 /**
+ * If the notification was tapped before and APPNotificationPopup has put it back.
+ *
+ * @return [ BOOL ]
+ */
+- (BOOL) isRestored
+{
+    return [self.content userInfo][@"isRestored"] != NULL;
+}
+
+/**
  * Encode the user info dict to JSON.
  */
 - (NSString*) encodeToJSON

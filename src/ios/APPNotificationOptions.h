@@ -32,6 +32,7 @@
 @property (readonly, getter=text)          NSString*            text;
 @property (readonly, getter=iOSForeground) BOOL                 iOSForeground;
 @property (readonly, getter=silent)        BOOL                 silent;
+@property (readonly, getter=popup)         BOOL                 popup;
 @property (readonly, getter=sound)         UNNotificationSound* sound;
 @property (readonly, getter=userInfo)      NSDictionary*        userInfo;
 @property (readonly, getter=attachments)   NSArray<UNNotificationAttachment*>*attachments;

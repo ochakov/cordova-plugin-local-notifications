@@ -15,7 +15,7 @@ test('iOS native triggers and notification delegate ownership', { skip: process.
     const methods = ['- (BOOL) isPluginNotification:',
         '- (void) userNotificationCenter:(UNUserNotificationCenter *)center\n        willPresentNotification:',
         '- (void) userNotificationCenter:(UNUserNotificationCenter *)center\n didReceiveNotificationResponse:',
-        '- (void) fireEventsForResponse:'];
+        '- (void) handleResponse:', '- (void) fireEventsForAction:'];
     const extracted = methods.map(signature => {
         const start = source.indexOf(signature);
         assert.notEqual(start, -1, `Missing production method: ${signature}`);

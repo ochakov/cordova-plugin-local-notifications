@@ -122,6 +122,16 @@ static NSInteger WEEKDAYS[8] = { 0, 2, 3, 4, 5, 6, 7, 1 };
 }
 
 /**
+ * Show the buttons in a dialog when the user taps the notification.
+ *
+ * @return [ BOOL ]
+ */
+- (BOOL) popup
+{
+    return [dict[@"popup"] isEqual:@YES];
+}
+
+/**
  * Show notification in foreground.
  *
  * @return [ BOOL ]
@@ -229,19 +239,20 @@ static NSInteger WEEKDAYS[8] = { 0, 2, 3, 4, 5, 6, 7, 1 };
 
 /**
  * Notification options exposed through Cordova queries and events. The native
- * request retains its internal update marker and relative deadline in content.userInfo.
+ * request retains its internal markers and the relative deadline in content.userInfo.
  *
  * @return [ NSDictionary* ]
  */
 - (NSDictionary*) userInfo
 {
-    if (dict[@"updatedAt"] || dict[@"relativeTriggerDate"] || dict[@"http"]) {
+    if (dict[@"updatedAt"] || dict[@"isRestored"] || dict[@"relativeTriggerDate"] || dict[@"http"]) {
         NSMutableDictionary* data = [dict mutableCopy];
 
         // May contain a token, see APPNotificationHttp
         [data removeObjectForKey:@"http"];
 
         [data removeObjectForKey:@"updatedAt"];
+        [data removeObjectForKey:@"isRestored"];
         [data removeObjectForKey:@"relativeTriggerDate"];
 
         return data;

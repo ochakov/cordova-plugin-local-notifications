@@ -28,7 +28,7 @@ final class ButtonTapTests: XCTestCase {
     }
 
     func test2ButtonWhileTheAppIsInTheBackground() throws {
-        try arm(update: ["text": "Changed by update()"])
+        try arm(more: ["update": ["text": "Changed by update()"]])
         XCUIDevice.shared.press(.home)
         try tap("I am OK")
         try expectAnswer("ACT_OK")
@@ -169,6 +169,154 @@ final class ButtonTapTests: XCTestCase {
         XCTAssertEqual(answers(), 0, "the button sent a request")
     }
 
+    // MARK: - Tests with the option popup: tapping the notification itself opens the app with a dialog
+
+    func testPopup1AfterTheAppWasTerminated() throws {
+        armPush()
+        app.terminate()
+        _ = call("push", ["popup": true])
+        _ = call("script", ["delay": 5_000])   // so that the page is there for the http event
+        openDialog()
+        XCTAssertTrue(dialog.staticTexts["Are you OK?"].exists)
+        XCTAssertTrue(dialog.staticTexts["Question of the server"].exists)
+        XCTAssertEqual(dialog.buttons.allElementsBoundByIndex.map(\.label), ["I am OK", "No, panic!", "Reply", "Close"])
+        screenshot("dialog")
+        dialog.buttons["I am OK"].tap()
+        try expectAnswer("ACT_OK")
+        XCTAssertFalse(dialog.exists, "the dialog is still open")
+        expectEvents("ACT_OK", "http")
+        XCTAssertNil(wait(for: "event", 0) { $0["event"] as? String == "click" }, "opening the dialog was reported as a click")
+        XCTAssertFalse(isInNotificationCenter(), "the notification is still there")
+        XCTAssertEqual(answers(), 1)
+    }
+
+    /// Without an answer nothing is lost: the notification is back, and answering it there closes the dialog.
+    func testPopup2AnswerInTheNotificationCenter() throws {
+        armPush()
+        app.terminate()
+        _ = call("push", ["popup": true])
+        openDialog()
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(isInNotificationCenter(), "the notification did not come back")
+        try tap("I am OK")
+        try expectAnswer("ACT_OK")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        sleep(2)
+        XCTAssertFalse(dialog.exists, "the dialog is still open")
+        XCTAssertEqual(answers(), 1)
+    }
+
+    /// The same with a notification that JavaScript has scheduled, and the dialog closed without an answer.
+    func testPopup3CloseAndOpenAgain() throws {
+        try arm(options: ["popup": true])
+        XCUIDevice.shared.press(.home)
+        app.terminate()
+        openDialog()
+        dialog.buttons["Close"].tap()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5), "the dialog is still open")
+        app.terminate()
+        XCTAssertTrue(isInNotificationCenter(), "the notification did not come back")
+        openDialog()
+        // The user or iOS ends the app while the dialog is open. iOS asks the app first if it may list the notification again
+        sleep(1)
+        app.terminate()
+        XCTAssertTrue(isInNotificationCenter(), "the notification did not come back the second time")
+        XCTAssertEqual(answers(), 0, "closing the dialog was taken for an answer")
+        openDialog()
+        dialog.buttons["No, panic!"].tap()
+        try expectAnswer("ACT_PANIC")
+        XCTAssertFalse(isInNotificationCenter(), "the notification is still there")
+        XCTAssertEqual(answers(), 1)
+    }
+
+    func testPopup4TextInput() throws {
+        armPush()
+        app.terminate()
+        _ = call("push", ["popup": true])
+        openDialog()
+        let field = dialog.textFields.firstMatch
+        XCTAssertEqual(field.placeholderValue, "Type here")
+        sleep(1)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard opened by itself")
+        XCTAssertFalse(dialog.buttons["Reply"].isEnabled, "an empty answer can be sent")
+        field.tap()
+        field.typeText("On my way")
+        dialog.buttons["Reply"].tap()
+        XCTAssertEqual(try expectAnswer("ACT_TEXT").data["text"] as? String, "On my way")
+    }
+
+    /// The dialog always shows the latest question.
+    func testPopup5AnotherQuestion() throws {
+        armPush()
+        app.terminate()
+        _ = call("push", ["popup": true, "text": "First question"])
+        openDialog()
+        XCTAssertTrue(dialog.staticTexts["First question"].exists)
+        _ = call("push", ["popup": true, "text": "Second question"])
+        XCTAssertTrue(dialog.staticTexts["Second question"].waitForExistence(timeout: 10), "a question while the app is open")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        _ = call("push", ["popup": true, "text": "Third question"])
+        sleep(3)
+        app.activate()
+        XCTAssertTrue(dialog.staticTexts["Third question"].waitForExistence(timeout: 10), "a question while the app was in the background")
+        XCTAssertEqual(app.alerts.count, 1)
+        dialog.buttons["I am OK"].tap()
+        try expectAnswer("ACT_OK")
+        sleep(2)
+        XCTAssertFalse(dialog.exists, "the dialog is still open")
+        XCTAssertEqual(answers(), 1)
+    }
+
+    /// The page has removed the buttons since: then there is nothing to choose, and it is an ordinary tap.
+    func testPopup6WithoutButtons() throws {
+        try arm(delay: 5, options: ["popup": true], more: ["regroup": []])
+        app.terminate()
+        XCTAssertTrue(banner.waitForExistence(timeout: 60), "no notification")
+        tapNotification()
+        expectEvents("click")
+        XCTAssertFalse(dialog.exists, "a dialog without buttons")
+        XCTAssertEqual(answers(), 0, "the tap sent an answer")
+    }
+
+    func testPopup7Cancel() throws {
+        try arm(delay: 3, options: ["popup": true], more: ["cancelAfter": 20_000])
+        openDialog()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 40), "cancel() did not close the dialog")
+        XCTAssertFalse(isInNotificationCenter(), "the notification is still there")
+        XCTAssertEqual(answers(), 0)
+    }
+
+    /// The page has already scheduled the next question under the same id: this one must not take its place.
+    func testPopup8NextQuestionWithTheSameId() throws {
+        launch("arm", ["options": ["popup": true, "iOSForeground": true], "series": [60]])
+        XCTAssertNotNil(wait(for: "scheduled", 120), "the page did not schedule the next question")
+        XCUIDevice.shared.press(.home)
+        app.terminate()
+        XCTAssertTrue(isInNotificationCenter(), "no notification")
+        openDialog()
+        XCTAssertTrue(dialog.staticTexts["Question 1"].exists)
+        sleep(2)
+        dialog.buttons["I am OK"].tap()
+        XCTAssertNotNil(wait(for: "answer", 30, where: isQuestion(1)), "no answer to the first question")
+        try tap("I am OK")
+        XCTAssertNotNil(wait(for: "answer", 30, where: isQuestion(2)), "no answer to the second question")
+        XCTAssertEqual(answers(), 2)
+    }
+
+    /// A notification without buttons replaces the question: the dialog closes, but nobody has tapped anything.
+    func testPopup9AnotherNotificationWithoutButtons() throws {
+        armPush()
+        XCUIDevice.shared.press(.home)
+        _ = call("push", ["popup": true])
+        openDialog()
+        _ = call("push", ["popup": true, "group": "LN_UNKNOWN"])
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 10), "the dialog is still open")
+        XCTAssertNil(wait(for: "event", 4) { ["click", "clear"].contains($0["event"] as? String) }, "an event although nobody has tapped it")
+        XCTAssertEqual(answers(), 0)
+    }
+
     /// Only with --only testRealPush: somebody sends one of the requests that the driver prints, the test does the rest.
     func testRealPush() throws {
         armPush("real")
@@ -201,16 +349,16 @@ final class ButtonTapTests: XCTestCase {
     }
 
     /// Start the app and let the page schedule a notification with buttons.
-    func arm(delay: Int = 12, update: [String: Any]? = nil) throws {
-        launch("arm", options: ["trigger": ["in": delay, "unit": "second"]], update: update)
+    func arm(delay: Int = 12, options: [String: Any] = [:], more: [String: Any] = [:]) throws {
+        let trigger: [String: Any] = ["in": delay, "unit": "second"]
+        launch("arm", more.merging(["options": options.merging(["trigger": trigger]) { $1 }]) { $1 })
         XCTAssertNotNil(wait(for: "armed", 120), "the page did not schedule the notification")
     }
 
-    func launch(_ suite: String, options: [String: Any] = [:], update: [String: Any]? = nil) {
-        var config: [String: Any] = ["server": server, "answer": env["LN_ANSWER"]!, "token": env["LN_TOKEN"]!,
-                                     "host": env["LN_HOST"]!, "ready": env["LN_READY"]!, "suite": suite, "options": options]
-        config["update"] = update
-        app.launchEnvironment["LN_TESTS"] = json(config)
+    func launch(_ suite: String, _ more: [String: Any] = [:]) {
+        let config: [String: Any] = ["server": server, "answer": env["LN_ANSWER"]!, "token": env["LN_TOKEN"]!,
+                                     "host": env["LN_HOST"]!, "ready": env["LN_READY"]!, "suite": suite]
+        app.launchEnvironment["LN_TESTS"] = json(config.merging(more) { $1 })
         app.launch()
     }
 
@@ -226,11 +374,55 @@ final class ButtonTapTests: XCTestCase {
         springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Are you OK?'")).firstMatch
     }
 
-    /// Expand the banner of the test notification and tap one of its buttons.
+    /// The same as an entry of the Notification Center.
+    var entry: XCUIElement {
+        springboard.buttons.matching(NSPredicate(format: "identifier == 'ListCell' AND label CONTAINS 'Are you OK?'")).firstMatch
+    }
+
+    var dialog: XCUIElement { app.alerts.firstMatch }
+
+    /// Tap the test notification itself, as a banner or in the open Notification Center.
+    func tapNotification() {
+        XCTAssertTrue(banner.waitForExistence(timeout: 60), "no notification")
+        banner.tap()
+        // In the Notification Center iOS 27 answers the tap with this button
+        let open = springboard.buttons["Open"].firstMatch
+        if open.waitForExistence(timeout: 2) { open.tap() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "the tap did not open the app")
+    }
+
+    func openDialog() {
+        tapNotification()
+        XCTAssertTrue(dialog.waitForExistence(timeout: 20), "no dialog")
+    }
+
+    /// Leaves the Notification Center open.
+    func isInNotificationCenter() -> Bool {
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 15), "the banner is in the way")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.001))
+            .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.8)))
+        XCTAssertTrue(springboard.otherElements["lockscreen-date-view"].waitForExistence(timeout: 5), "the Notification Center did not open")
+        return entry.waitForExistence(timeout: 5)
+    }
+
+    func screenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Expand the test notification, as a banner or in the open Notification Center, and tap one of its buttons.
     func tap(_ button: String, within seconds: TimeInterval = 60) throws {
-        let banner = self.banner
-        XCTAssertTrue(banner.waitForExistence(timeout: seconds), "no notification")
-        banner.press(forDuration: 1.2)
+        if entry.exists {
+            entry.swipeLeft(velocity: .slow)
+            springboard.buttons["View"].firstMatch.tap()
+        } else {
+            XCTAssertTrue(banner.waitForExistence(timeout: seconds), "no notification")
+            banner.press(forDuration: 1.2)
+        }
         let element = springboard.buttons[button].firstMatch
         XCTAssertTrue(element.waitForExistence(timeout: 10), "no button \(button): \(springboard.debugDescription)")
         element.tap()
@@ -248,6 +440,11 @@ final class ButtonTapTests: XCTestCase {
         for name in names {
             XCTAssertNotNil(wait(for: "event", 60) { $0["event"] as? String == name }, "JavaScript did not get the event \(name)")
         }
+    }
+
+    /// If an answer belongs to this question of the option series.
+    func isQuestion(_ number: Int) -> ([String: Any]) -> Bool {
+        { ($0["body"] as? [String: Any])?["number"] as? Int == number }
     }
 
     func answers() -> Int { call("log").filter { $0["type"] as? String == "answer" }.count }

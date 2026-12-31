@@ -37,11 +37,20 @@ extern NSString* const APPNotificationHttpDidFinishNotification;
 /** YES if there are options. */
 + (BOOL) isPluginNotification:(UNNotificationRequest*)request;
 
+/** YES if the server has sent it, also after the dialog of the option popup has put it back as a local notification. */
++ (BOOL) isPush:(UNNotificationRequest*)request;
+
+/** What the user has typed, nil for a plain button. */
++ (NSString*) textOf:(UNNotificationResponse*)response;
+
 /**
  * Send the request that belongs to the tapped button. Calls completionHandler exactly once
  * on the main queue: at once if there is nothing to send, otherwise when the first attempt ended.
  */
 - (void) handleResponse:(UNNotificationResponse*)response completionHandler:(void (^)(void))completionHandler;
+
+/** The same for a button in the dialog, which has no response of the system. */
+- (void) handleAction:(NSString*)action text:(NSString*)text of:(UNNotificationRequest*)request completionHandler:(void (^)(void))completionHandler;
 
 /** Responses that arrived before a plugin instance existed. The plugin takes them over once. */
 - (NSArray<UNNotificationResponse*>*) takeEarlyResponses;

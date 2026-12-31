@@ -128,7 +128,7 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 + (NSDictionary*) optionsOf:(UNNotificationRequest*)request
 {
     NSDictionary* info = request.content.userInfo;
-    if ([request.trigger isKindOfClass:UNPushNotificationTrigger.class]) {
+    if ([self isPush:request]) {
         NSMutableDictionary* options = [self dictionaryFromJSON:info[@"local_notification"]];
         if (![options[@"id"] isKindOfClass:NSNumber.class]) return nil;
         // What schedule() does in JavaScript: set this default, and store custom data as JSON text
@@ -146,6 +146,17 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 + (BOOL) isPluginNotification:(UNNotificationRequest*)request
 {
     return [self optionsOf:request] != nil;
+}
+
++ (BOOL) isPush:(UNNotificationRequest*)request
+{
+    NSDictionary* info = request.content.userInfo;
+    return [request.trigger isKindOfClass:UNPushNotificationTrigger.class] || (info[@"isRestored"] && info[@"local_notification"]);
+}
+
++ (NSString*) textOf:(UNNotificationResponse*)response
+{
+    return [response isKindOfClass:UNTextInputNotificationResponse.class] ? ((UNTextInputNotificationResponse*)response).userText : nil;
 }
 
 /** A JSON object, as text or already parsed. null counts as missing, as on Android. nil if it is anything else. */
@@ -215,7 +226,13 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 
 - (void) handleResponse:(UNNotificationResponse*)response completionHandler:(void (^)(void))completionHandler
 {
-    NSMutableDictionary* entry = [self entryForResponse:response];
+    [self handleAction:response.actionIdentifier text:[APPNotificationHttp textOf:response] of:response.notification.request
+     completionHandler:completionHandler];
+}
+
+- (void) handleAction:(NSString*)action text:(NSString*)text of:(UNNotificationRequest*)request completionHandler:(void (^)(void))completionHandler
+{
+    NSMutableDictionary* entry = [self entryForAction:action text:text of:request];
     if (!entry) {
         completionHandler();
         return;
@@ -233,11 +250,10 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
 }
 
 /** The entry to store for this tap, or nil if its button does not send anything. */
-- (NSMutableDictionary*) entryForResponse:(UNNotificationResponse*)response
+- (NSMutableDictionary*) entryForAction:(NSString*)action text:(NSString*)text of:(UNNotificationRequest*)request
 {
-    NSDictionary* options = [APPNotificationHttp optionsOf:response.notification.request];
+    NSDictionary* options = [APPNotificationHttp optionsOf:request];
     NSDictionary* http = [APPNotificationHttp dictionaryFromJSON:options[@"http"]];
-    NSString* action = response.actionIdentifier;
     if (!http) return nil;
     // Tapping the notification itself or dismissing it is not an answer.
     if ([action isEqual:UNNotificationDefaultActionIdentifier] || [action isEqual:UNNotificationDismissActionIdentifier]) return nil;
@@ -256,9 +272,7 @@ typedef NS_ENUM(NSInteger, APPHttpOutcome) { APPHttpSent, APPHttpRetry, APPHttpF
     entry[@"method"] = http[@"method"] ?: @"POST";
     entry[@"headers"] = [http[@"headers"] isKindOfClass:NSDictionary.class] ? http[@"headers"] : @{};
     entry[@"body"] = http[@"body"];
-    if ([response isKindOfClass:UNTextInputNotificationResponse.class]) {
-        entry[@"text"] = ((UNTextInputNotificationResponse*)response).userText;
-    }
+    entry[@"text"] = text;
     return entry;
 }
 
